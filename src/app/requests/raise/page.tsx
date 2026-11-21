@@ -191,7 +191,7 @@ export default function RaiseRequestPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto pb-12">
+    <div className="space-y-6 mx-auto pb-12">
       <PageHeader
         title="Raise Test Requisition"
         description={`Submit a new laboratory test requisition to ${activeLab?.lab_name || "DQA Lab"}`}
@@ -226,7 +226,13 @@ export default function RaiseRequestPage() {
                 <FormField label="Product Model" required error={errors.modelId}>
                   <Select value={modelId} onValueChange={(v) => setModelId(v || "")}>
                     <SelectTrigger className="h-9 text-xs">
-                      <SelectValue placeholder="Select Model..." />
+                      <SelectValue placeholder="Select Model...">
+                        {(val) => {
+                          if (!val) return "Select Model...";
+                          const m = models.find((item) => String(item.id) === String(val));
+                          return m ? `${m.model_name} (${m.model_code})` : val;
+                        }}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       {models.map((m) => (
@@ -241,7 +247,7 @@ export default function RaiseRequestPage() {
                 <FormField label="Requisition Criticality" required>
                   <Select value={criticality} onValueChange={(v) => setCriticality(v || "Medium")}>
                     <SelectTrigger className="h-9 text-xs">
-                      <SelectValue />
+                      <SelectValue placeholder="Select Criticality..." />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="Low" className="text-xs">Low</SelectItem>
@@ -305,7 +311,20 @@ export default function RaiseRequestPage() {
                 <FormField label="Development Event" required>
                   <Select value={eventType} onValueChange={(v) => setEventType(v || "DV (Design)")}>
                     <SelectTrigger className="h-9 text-xs">
-                      <SelectValue />
+                      <SelectValue placeholder="Select Event...">
+                        {(val) => {
+                          const map: Record<string, string> = {
+                            CI: "CI (Continuous Improvement)",
+                            "DV (Design)": "DV (Design Validation)",
+                            PV: "PV (Production Validation)",
+                            "Design Change (ECN)": "Design Change (ECN)",
+                            "Alternate Supplier": "Alternate Supplier",
+                            Routine: "Routine Audit",
+                            Other: "Other",
+                          };
+                          return map[val] || val;
+                        }}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="CI" className="text-xs">CI (Continuous Improvement)</SelectItem>
@@ -322,7 +341,9 @@ export default function RaiseRequestPage() {
                 <FormField label="Full Loaded Sample">
                   <Select value={fullLoaded} onValueChange={(v) => setFullLoaded((v as "YES" | "NO") || "YES")}>
                     <SelectTrigger className="h-9 text-xs">
-                      <SelectValue />
+                      <SelectValue>
+                        {(val) => (val === "NO" ? "NO - Incomplete assembly" : "YES - Full loaded unit")}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="YES" className="text-xs">YES - Full loaded unit</SelectItem>
@@ -384,11 +405,10 @@ export default function RaiseRequestPage() {
                       return (
                         <div
                           key={t.id}
-                          className={`flex items-center justify-between p-2.5 rounded-lg border transition-all ${
-                            isSelected
+                          className={`flex items-center justify-between p-2.5 rounded-lg border transition-all ${isSelected
                               ? "border-primary/50 bg-primary/5 dark:bg-primary/10"
                               : "border-border hover:bg-muted/30"
-                          }`}
+                            }`}
                         >
                           <div className="flex items-start gap-2.5 flex-1 pr-3">
                             <Checkbox
@@ -448,6 +468,12 @@ export default function RaiseRequestPage() {
                 <div className="flex justify-between py-1 border-b">
                   <span className="text-muted-foreground">Target Laboratory:</span>
                   <span className="font-semibold text-foreground">{activeLab?.lab_code}</span>
+                </div>
+                <div className="flex justify-between py-1 border-b">
+                  <span className="text-muted-foreground">Product Model:</span>
+                  <span className="font-semibold text-foreground truncate max-w-[140px] text-right" title={models.find((m) => String(m.id) === String(modelId))?.model_name}>
+                    {models.find((m) => String(m.id) === String(modelId))?.model_name || "—"}
+                  </span>
                 </div>
                 <div className="flex justify-between py-1 border-b">
                   <span className="text-muted-foreground">Requestor:</span>
