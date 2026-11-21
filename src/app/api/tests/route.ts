@@ -1,0 +1,25 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { query } from '@/lib/db';
+
+export async function GET(request: NextRequest) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const labId = Number(searchParams.get('labId')) || 1;
+
+    const tests = await query(`
+      SELECT 
+        tm.id, tm.lab_id, tm.category_id, tc.category_name,
+        tm.test_code, tm.test_name, tm.run_minutes, tm.install_minutes,
+        tm.condition_minutes, tm.buffer_minutes, tm.test_condition,
+        tm.test_mode, tm.ikit_applicable, tm.standard_ref, tm.note
+      FROM test_master tm
+      JOIN test_category tc ON tm.category_id = tc.id
+      WHERE tm.lab_id = ? AND tm.active = 1
+      ORDER BY tc.display_order ASC, tm.test_code ASC
+    `, [labId]);
+
+    return NextResponse.json(tests);
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+}

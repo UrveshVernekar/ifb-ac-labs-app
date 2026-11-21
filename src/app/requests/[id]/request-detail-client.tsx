@@ -1,0 +1,841 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useAuth } from "@/hooks/use-auth";
+import { useNotification } from "@/hooks/use-notification";
+import { PageHeader } from "@/components/common/layout/page-header";
+import { StatusBadge } from "@/components/common/layout/status-badge";
+import { AppDialog, ConfirmDialog } from "@/components/common/dialog/app-dialog";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { RequestDetail } from "@/types";
+import {
+  ArrowLeft,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Download,
+  FileCheck,
+  FileText,
+  Inbox,
+  Lock,
+  Package,
+  PlayCircle,
+  Printer,
+  ShieldAlert,
+  Sparkles,
+  User,
+  XCircle,
+  AlertOctagon,
+  Check,
+  X,
+} from "lucide-react";
+
+const WORKFLOW_STEPS = [
+  "Draft",
+  "Submitted",
+  "Approved",
+  "Received",
+  "Scheduled",
+  "In Testing",
+  "Tests Done",
+  "Report Pending",
+  "Closed",
+];
+
+const STATE_STEP_MAP: Record<string, number> = {
+  DRAFT: 0,
+  PENDING: 1,
+  REAPPROVAL: 1,
+  APPROVED: 2,
+  RECEIVED: 3,
+  SCHEDULED: 4,
+  IN_TESTING: 5,
+  TESTS_DONE: 6,
+  REPORT_PENDING: 7,
+  CLOSED: 8,
+  REJECTED: 1,
+  RETURNED: 1,
+};
+
+export default function RequestDetailClient({ id }: { id: string }) {
+  const router = useRouter();
+  const { user, effectiveRole, currentLab } = useAuth();
+  const { notify } = useNotification();
+
+  const [requestData, setRequestData] = useState<RequestDetail | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // Dialog states
+  const [isReceiveDialogOpen, setIsReceiveDialogOpen] = useState(false);
+  const [isForceCloseDialogOpen, setIsForceCloseDialogOpen] = useState(false);
+  const [forceCloseReason, setForceCloseReason] = useState("");
+  const [decisionItem, setDecisionItem] = useState<{ id: number; decision: "OK" | "NG"; testName: string } | null>(null);
+  const [decisionComment, setDecisionComment] = useState("");
+  const [isActionSubmitting, setIsActionSubmitting] = useState(false);
+
+  const fetchRequest = async () => {
+    try {
+      setIsLoading(true);
+      const res = await fetch(`/api/requests/${id}`);
+      if (!res.ok) throw new Error("Failed to load request details");
+      const data = await res.json();
+      setRequestData(data);
+    } catch (err: any) {
+      console.error(err);
+      notify("ERROR", "Request Error", err.message || "Failed to load request");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchRequest();
+  }, [id]);
+
+  const currentStep = requestData ? STATE_STEP_MAP[requestData.state] ?? 0 : 0;
+  const isIncharge = effectiveRole === "INC" || effectiveRole === "SUPER_ADMIN";
+  const isHod = effectiveRole === "HOD" || effectiveRole === "SUPER_ADMIN";
+
+  // Handle Incharge Receive Sample
+  const handleReceiveSample = async () => {
+    try {
+      setIsActionSubmitting(true);
+      const res = await fetch(`/api/requests/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "receive",
+          userId: user.id,
+          comment: "Sample physically received and verified against serial tags at DQA storage",
+        }),
+      });
+      if (!res.ok) throw new Error("Failed to receive request");
+      notify("SUCCESS", "Sample Received", "Request state updated to RECEIVED.");
+      setIsReceiveDialogOpen(false);
+      await fetchRequest();
+    } catch (err: any) {
+      notify("ERROR", "Action Failed", err.message);
+    } finally {
+      setIsActionSubmitting(false);
+    }
+  };
+
+  // Handle Official OK / NG Decision by Incharge
+  const handleRecordDecision = async () => {
+    if (!decisionItem) return;
+    try {
+      setIsActionSubmitting(true);
+      const res = await fetch(`/api/requests/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "decide",
+          userId: user.id,
+          itemId: decisionItem.id,
+          decision: decisionItem.decision,
+          comment: decisionComment,
+        }),
+      });
+      if (!res.ok) throw new Error("Failed to record decision");
+      notify("SUCCESS", "Decision Recorded", `Official test outcome set to ${decisionItem.decision}`);
+      setDecisionItem(null);
+      setDecisionComment("");
+      await fetchRequest();
+    } catch (err: any) {
+      notify("ERROR", "Decision Failed", err.message);
+    } finally {
+      setIsActionSubmitting(false);
+    }
+  };
+
+  // Handle Force Close
+  const handleForceClose = async () => {
+    if (!forceCloseReason.trim()) {
+      notify("WARNING", "Reason Required", "Please specify the administrative justification");
+      return;
+    }
+    try {
+      setIsActionSubmitting(true);
+      const res = await fetch(`/api/requests/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "force_close",
+          userId: user.id,
+          reason: forceCloseReason,
+        }),
+      });
+      if (!res.ok) throw new Error("Failed to force close");
+      notify("SUCCESS", "Request Force Closed", "Request marked as CLOSED with override note.");
+      setIsForceCloseDialogOpen(false);
+      await fetchRequest();
+    } catch (err: any) {
+      notify("ERROR", "Action Failed", err.message);
+    } finally {
+      setIsActionSubmitting(false);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="h-96 flex items-center justify-center text-muted-foreground text-xs">
+        Loading test request details...
+      </div>
+    );
+  }
+
+  if (!requestData) {
+    return (
+      <div className="p-8 text-center space-y-4">
+        <h2 className="text-base font-bold text-foreground">Request Not Found</h2>
+        <p className="text-xs text-muted-foreground">The requested requisition ID does not exist in the database.</p>
+        <Button variant="outline" size="sm" onClick={() => router.push("/requests")}>
+          Back to Requisitions
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Header Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-card border rounded-lg p-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 w-8 p-0"
+              onClick={() => router.push("/requests")}
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </Button>
+            <h1 className="text-lg font-bold font-mono text-foreground">{requestData.request_no}</h1>
+            <StatusBadge status={requestData.state} />
+            <span
+              className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+                requestData.criticality === "High"
+                  ? "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300"
+                  : requestData.criticality === "Medium"
+                  ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                  : "bg-muted text-muted-foreground"
+              }`}
+            >
+              {requestData.criticality} Criticality
+            </span>
+          </div>
+          <div className="text-xs text-muted-foreground pl-10">
+            {requestData.model_code} · {requestData.model_name} · Raised by{" "}
+            <span className="font-medium text-foreground">{requestData.requestor_name}</span> (
+            {requestData.requestor_dept}) on{" "}
+            {new Date(requestData.request_date).toLocaleDateString("en-IN")}
+          </div>
+        </div>
+
+        {/* Action Buttons */}
+        <div className="flex flex-wrap items-center gap-2">
+          {isIncharge && requestData.state === "APPROVED" && (
+            <Button
+              size="sm"
+              className="gap-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+              onClick={() => setIsReceiveDialogOpen(true)}
+            >
+              <Inbox className="h-3.5 w-3.5" />
+              Receive Sample
+            </Button>
+          )}
+
+          {isIncharge && ["RECEIVED", "SCHEDULED", "IN_TESTING"].includes(requestData.state) && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5 text-xs"
+              onClick={() => router.push("/calendar")}
+            >
+              <Calendar className="h-3.5 w-3.5" />
+              Master Schedule
+            </Button>
+          )}
+
+          {isIncharge && !["CLOSED", "DRAFT", "REJECTED"].includes(requestData.state) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-xs text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/50"
+              onClick={() => setIsForceCloseDialogOpen(true)}
+            >
+              Force Close
+            </Button>
+          )}
+
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5 text-xs"
+            onClick={() => window.print()}
+          >
+            <Printer className="h-3.5 w-3.5" />
+            Hard Copy
+          </Button>
+        </div>
+      </div>
+
+      {/* Stepper Progress Bar */}
+      <div className="bg-card border rounded-lg p-4 overflow-x-auto">
+        <div className="flex items-center justify-between min-w-[700px]">
+          {WORKFLOW_STEPS.map((step, idx) => {
+            const isCompleted = idx < currentStep || requestData.state === "CLOSED";
+            const isCurrent = idx === currentStep && requestData.state !== "CLOSED";
+
+            return (
+              <div key={step} className="flex items-center flex-1 last:flex-none">
+                <div className="flex flex-col items-center">
+                  <div
+                    className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-bold transition-all ${
+                      isCompleted
+                        ? "bg-emerald-600 text-white"
+                        : isCurrent
+                        ? "bg-primary text-primary-foreground ring-4 ring-primary/20"
+                        : "bg-muted text-muted-foreground"
+                    }`}
+                  >
+                    {isCompleted ? <Check className="h-3.5 w-3.5" /> : idx + 1}
+                  </div>
+                  <span
+                    className={`text-[11px] mt-1.5 font-medium whitespace-nowrap ${
+                      isCurrent
+                        ? "text-primary font-bold"
+                        : isCompleted
+                        ? "text-foreground"
+                        : "text-muted-foreground"
+                    }`}
+                  >
+                    {step}
+                  </span>
+                </div>
+                {idx < WORKFLOW_STEPS.length - 1 && (
+                  <div
+                    className={`h-0.5 flex-1 mx-2 ${
+                      idx < currentStep ? "bg-emerald-600" : "bg-muted"
+                    }`}
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Main Tabs */}
+      <Tabs defaultValue="tests" className="space-y-4">
+        <TabsList className="bg-card border">
+          <TabsTrigger value="tests" className="text-xs">
+            Tests ({requestData.items.length})
+          </TabsTrigger>
+          <TabsTrigger value="details" className="text-xs">
+            Requisition Details
+          </TabsTrigger>
+          <TabsTrigger value="timeline" className="text-xs">
+            Timeline & Audits ({requestData.timeline.length})
+          </TabsTrigger>
+          <TabsTrigger value="approvals" className="text-xs">
+            Approvals Trail ({requestData.approvals.length})
+          </TabsTrigger>
+          <TabsTrigger value="ncrs" className="text-xs">
+            NCR Defect Reports ({requestData.ncrs.length})
+          </TabsTrigger>
+          {requestData.report && (
+            <TabsTrigger value="report" className="text-xs">
+              Published Report
+            </TabsTrigger>
+          )}
+        </TabsList>
+
+        {/* Tab 1: Tests */}
+        <TabsContent value="tests" className="space-y-4">
+          <div className="bg-card border rounded-lg overflow-hidden">
+            <div className="p-3 bg-muted/20 border-b flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                Assigned Engineering Tests
+              </h3>
+              {isIncharge && (
+                <span className="text-[11px] text-muted-foreground">
+                  Click OK or NG to record official Lab Incharge decision
+                </span>
+              )}
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-muted/40 border-b text-muted-foreground font-semibold">
+                  <tr>
+                    <th className="p-3 w-10">#</th>
+                    <th className="p-3">Test Name</th>
+                    <th className="p-3">Facility / Line</th>
+                    <th className="p-3">Schedule</th>
+                    <th className="p-3">Status</th>
+                    <th className="p-3">Technician Remark</th>
+                    <th className="p-3">Incharge Decision</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {requestData.items.map((item, index) => (
+                    <tr key={item.id} className="hover:bg-muted/10">
+                      <td className="p-3 text-muted-foreground">{index + 1}</td>
+                      <td className="p-3">
+                        <div className="font-semibold text-foreground">{item.test_name}</div>
+                        <div className="text-[11px] text-muted-foreground">
+                          {item.test_category} · I-Kit {item.ikit_length}
+                        </div>
+                      </td>
+                      <td className="p-3">
+                        {item.facility_code ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-muted">
+                            {item.facility_name || item.facility_code}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                        {item.assigned_tech_name && (
+                          <div className="text-[10px] text-muted-foreground mt-0.5">
+                            PIC: {item.assigned_tech_name}
+                          </div>
+                        )}
+                      </td>
+                      <td className="p-3">
+                        {item.planned_start ? (
+                          <div className="text-[11px] text-foreground">
+                            {new Date(item.planned_start).toLocaleDateString("en-IN", {
+                              day: "2-digit",
+                              month: "short",
+                            })}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground text-[11px]">Unscheduled</span>
+                        )}
+                      </td>
+                      <td className="p-3">
+                        <span
+                          className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                            item.status === "done"
+                              ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                              : item.status === "inprogress"
+                              ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300"
+                              : "bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          {item.status.toUpperCase()}
+                        </span>
+                      </td>
+                      <td className="p-3">
+                        {item.technician_remark ? (
+                          <div>
+                            <span
+                              className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                item.technician_remark === "OK"
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-red-100 text-red-800"
+                              }`}
+                            >
+                              {item.technician_remark}
+                            </span>
+                            {item.technician_notes && (
+                              <div className="text-[10px] text-muted-foreground mt-0.5 max-w-xs truncate">
+                                {item.technician_notes}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground text-[11px]">Pending run</span>
+                        )}
+                      </td>
+                      <td className="p-3">
+                        {item.decision ? (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold ${
+                              item.decision === "OK"
+                                ? "bg-emerald-600 text-white"
+                                : "bg-red-600 text-white"
+                            }`}
+                          >
+                            {item.decision === "OK" ? (
+                              <CheckCircle2 className="h-3 w-3" />
+                            ) : (
+                              <XCircle className="h-3 w-3" />
+                            )}
+                            {item.decision}
+                          </span>
+                        ) : isIncharge && item.status === "done" ? (
+                          <div className="flex gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-6 px-2 text-[10px] text-emerald-600 border-emerald-300 hover:bg-emerald-50"
+                              onClick={() =>
+                                setDecisionItem({ id: item.id, decision: "OK", testName: item.test_name })
+                              }
+                            >
+                              OK
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-6 px-2 text-[10px] text-red-600 border-red-300 hover:bg-red-50"
+                              onClick={() =>
+                                setDecisionItem({ id: item.id, decision: "NG", testName: item.test_name })
+                              }
+                            >
+                              NG
+                            </Button>
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground text-[11px]">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </TabsContent>
+
+        {/* Tab 2: Requisition Details */}
+        <TabsContent value="details" className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="bg-card border rounded-lg p-4 space-y-3">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground border-b pb-2">
+                Unit / Spec Information
+              </h3>
+              <dl className="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <dt className="text-muted-foreground">Submission Type</dt>
+                  <dd className="font-semibold text-foreground capitalize mt-0.5">
+                    {requestData.submission_type}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">AC Model Code</dt>
+                  <dd className="font-mono font-semibold text-foreground mt-0.5">
+                    {requestData.model_code}
+                  </dd>
+                </div>
+                <div className="col-span-2">
+                  <dt className="text-muted-foreground">Model Commercial Name</dt>
+                  <dd className="font-semibold text-foreground mt-0.5">{requestData.model_name}</dd>
+                </div>
+                <div className="col-span-2">
+                  <dt className="text-muted-foreground">Indoor Unit (IDU) Serials</dt>
+                  <dd className="font-mono text-foreground mt-0.5">
+                    {requestData.serials
+                      .filter((s) => s.unit_type === "IDU")
+                      .map((s) => s.serial_no)
+                      .join(", ") || "—"}
+                  </dd>
+                </div>
+                <div className="col-span-2">
+                  <dt className="text-muted-foreground">Outdoor Unit (ODU) Serials</dt>
+                  <dd className="font-mono text-foreground mt-0.5">
+                    {requestData.serials
+                      .filter((s) => s.unit_type === "ODU")
+                      .map((s) => s.serial_no)
+                      .join(", ") || "—"}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            <div className="bg-card border rounded-lg p-4 space-y-3">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground border-b pb-2">
+                Requisition Parameters
+              </h3>
+              <dl className="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <dt className="text-muted-foreground">Test Event</dt>
+                  <dd className="font-semibold text-foreground mt-0.5">{requestData.event_type}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Standard</dt>
+                  <dd className="font-semibold text-foreground mt-0.5">
+                    {requestData.standard_ref || "IFB Engineering Standard"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Full Loaded for DV</dt>
+                  <dd className="font-semibold text-foreground mt-0.5">{requestData.full_loaded}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Need By Date</dt>
+                  <dd className="font-semibold text-foreground mt-0.5">
+                    {requestData.need_by_date
+                      ? new Date(requestData.need_by_date).toLocaleDateString("en-IN")
+                      : "—"}
+                  </dd>
+                </div>
+                <div className="col-span-2">
+                  <dt className="text-muted-foreground">Testing Purpose</dt>
+                  <dd className="text-foreground mt-0.5 bg-muted/30 p-2 rounded">
+                    {requestData.purpose || "Validation testing"}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+        </TabsContent>
+
+        {/* Tab 3: Timeline & Audits */}
+        <TabsContent value="timeline" className="space-y-4">
+          <div className="bg-card border rounded-lg p-4">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-4">
+              Chronological Audit Trail
+            </h3>
+            <div className="relative pl-6 space-y-6 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-border">
+              {requestData.timeline.map((item) => (
+                <div key={item.id} className="relative">
+                  <div
+                    className={`absolute -left-6 top-1 h-3.5 w-3.5 rounded-full border-2 border-background ${
+                      item.kind === "ok"
+                        ? "bg-emerald-600"
+                        : item.kind === "bad"
+                        ? "bg-red-600"
+                        : "bg-primary"
+                    }`}
+                  />
+                  <div className="text-xs font-semibold text-foreground">{item.action}</div>
+                  <div className="text-[11px] text-muted-foreground mt-0.5">
+                    by <span className="font-medium text-foreground">{item.user_name}</span> ·{" "}
+                    {new Date(item.created_at).toLocaleString("en-IN")}
+                  </div>
+                  {item.comment && (
+                    <div className="text-xs text-foreground bg-muted/40 p-2 rounded mt-1.5 border">
+                      {item.comment}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </TabsContent>
+
+        {/* Tab 4: Approvals */}
+        <TabsContent value="approvals" className="space-y-4">
+          <div className="bg-card border rounded-lg p-4 space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground border-b pb-2">
+              Multi-Stage Approval Decisions
+            </h3>
+            <div className="divide-y">
+              {requestData.approvals.map((appr) => (
+                <div key={appr.id} className="py-3 flex items-start justify-between">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-xs text-foreground">{appr.role_code} Approval</span>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          appr.decision === "approved"
+                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                            : appr.decision === "pending"
+                            ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                            : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
+                        }`}
+                      >
+                        {appr.decision.toUpperCase()}
+                      </span>
+                    </div>
+                    <div className="text-xs text-muted-foreground mt-1">
+                      Assigned to: <span className="text-foreground">{appr.approver_name}</span>
+                    </div>
+                    {appr.comment && (
+                      <p className="text-xs text-foreground bg-muted/30 p-2 rounded mt-1.5 italic">
+                        "{appr.comment}"
+                      </p>
+                    )}
+                  </div>
+                  <div className="text-right text-[11px] text-muted-foreground">
+                    {appr.action_timestamp
+                      ? new Date(appr.action_timestamp).toLocaleDateString("en-IN")
+                      : "Pending"}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </TabsContent>
+
+        {/* Tab 5: NCRs */}
+        <TabsContent value="ncrs" className="space-y-4">
+          <div className="bg-card border rounded-lg p-4 space-y-3">
+            <div className="flex items-center justify-between border-b pb-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                Non-Conformance Reports (NCR)
+              </h3>
+            </div>
+            {requestData.ncrs.length === 0 ? (
+              <div className="py-8 text-center text-xs text-muted-foreground">
+                No non-conformance defect reports raised against this request.
+              </div>
+            ) : (
+              <div className="divide-y">
+                {requestData.ncrs.map((ncr) => (
+                  <div key={ncr.id} className="py-3 flex items-start justify-between">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Link
+                          href={`/ncr`}
+                          className="font-mono text-xs font-bold text-primary hover:underline"
+                        >
+                          {ncr.ncr_no}
+                        </Link>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            ncr.severity === "Critical"
+                              ? "bg-red-100 text-red-700"
+                              : ncr.severity === "Major"
+                              ? "bg-orange-100 text-orange-700"
+                              : "bg-amber-100 text-amber-700"
+                          }`}
+                        >
+                          {ncr.severity}
+                        </span>
+                        <span className="text-xs text-muted-foreground">· {ncr.status}</span>
+                      </div>
+                      <p className="text-xs text-foreground mt-1">{ncr.problem_description}</p>
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">
+                      {new Date(ncr.created_at).toLocaleDateString("en-IN")}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </TabsContent>
+
+        {/* Tab 6: Report */}
+        {requestData.report && (
+          <TabsContent value="report" className="space-y-4">
+            <div className="bg-card border rounded-lg p-4 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="h-10 w-10 rounded-lg bg-red-100 text-red-600 flex items-center justify-center">
+                  <FileText className="h-6 w-6" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-foreground">
+                    {requestData.report.file_name}
+                  </h4>
+                  <div className="text-[11px] text-muted-foreground">
+                    Published on {new Date(requestData.report.published_at).toLocaleDateString("en-IN")} ·{" "}
+                    {requestData.report.total_tests} tests executed
+                  </div>
+                </div>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5 text-xs"
+                onClick={() => router.push("/library")}
+              >
+                <Download className="h-3.5 w-3.5" />
+                View in Library
+              </Button>
+            </div>
+          </TabsContent>
+        )}
+      </Tabs>
+
+      {/* Confirm Receive Dialog */}
+      <ConfirmDialog
+        open={isReceiveDialogOpen}
+        onClose={() => setIsReceiveDialogOpen(false)}
+        onConfirm={handleReceiveSample}
+        title="Confirm Sample Intake"
+        message={`Are you sure you want to mark ${requestData.request_no} as physically received in the DQA Lab? This transitions the request to RECEIVED state and enables test block scheduling.`}
+        confirmText="Confirm Sample Receipt"
+        variant="default"
+      />
+
+      {/* Official Decision Dialog */}
+      {decisionItem && (
+        <AppDialog
+          open={!!decisionItem}
+          onClose={() => setDecisionItem(null)}
+          title={`Record Incharge Decision: ${decisionItem.decision}`}
+          description={`Setting official lab outcome for "${decisionItem.testName}"`}
+          maxWidth="max-w-md"
+          footer={
+            <div className="flex justify-end gap-2 w-full">
+              <Button variant="outline" size="sm" onClick={() => setDecisionItem(null)}>
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                className={decisionItem.decision === "NG" ? "bg-red-600 hover:bg-red-700" : ""}
+                onClick={handleRecordDecision}
+                disabled={isActionSubmitting}
+              >
+                {isActionSubmitting ? "Recording..." : `Confirm ${decisionItem.decision}`}
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-3 p-2 text-xs">
+            <p className="text-muted-foreground">
+              As the DQA Lab Incharge, your decision will finalize the test line item.
+            </p>
+            <div>
+              <label className="font-semibold block mb-1">Decision Justification / Remark</label>
+              <textarea
+                value={decisionComment}
+                onChange={(e) => setDecisionComment(e.target.value)}
+                placeholder="e.g. Meets standard rated performance / Non-conformance observed"
+                className="w-full h-20 rounded border p-2 text-xs bg-background"
+              />
+            </div>
+          </div>
+        </AppDialog>
+      )}
+
+      {/* Force Close Dialog */}
+      <AppDialog
+        open={isForceCloseDialogOpen}
+        onClose={() => setIsForceCloseDialogOpen(false)}
+        title="Incharge Override: Force Close Request"
+        description="Permanently close this test requisition before all normal workflow steps are completed"
+        maxWidth="max-w-md"
+        footer={
+          <div className="flex justify-end gap-2 w-full">
+            <Button variant="outline" size="sm" onClick={() => setIsForceCloseDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={isActionSubmitting}
+              onClick={handleForceClose}
+            >
+              {isActionSubmitting ? "Closing..." : "Force Close Request"}
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-3 p-2 text-xs">
+          <p className="text-amber-600 dark:text-amber-400 font-medium">
+            Warning: This action requires an audit justification and will immediately transition the request to CLOSED state.
+          </p>
+          <div>
+            <label className="font-semibold block mb-1">Administrative Justification *</label>
+            <textarea
+              value={forceCloseReason}
+              onChange={(e) => setForceCloseReason(e.target.value)}
+              placeholder="e.g. Prototype replaced by ECN revision 2; tests superseded"
+              className="w-full h-20 rounded border p-2 text-xs bg-background"
+              required
+            />
+          </div>
+        </div>
+      </AppDialog>
+    </div>
+  );
+}
