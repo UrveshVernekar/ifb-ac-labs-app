@@ -143,7 +143,7 @@ export default function RaiseRequestPage() {
 
       const payload = {
         lab_id: activeLab?.id || 1,
-        requestor_id: user.id || 1,
+        requestor_id: user?.id || 1,
         criticality,
         need_by_date: needByDate || null,
         submission_type: submissionType,
@@ -477,7 +477,7 @@ export default function RaiseRequestPage() {
                 </div>
                 <div className="flex justify-between py-1 border-b">
                   <span className="text-muted-foreground">Requestor:</span>
-                  <span className="font-medium text-foreground">{user.full_name}</span>
+                  <span className="font-medium text-foreground">{user?.full_name || "—"}</span>
                 </div>
                 <div className="flex justify-between py-1 border-b">
                   <span className="text-muted-foreground">Criticality:</span>

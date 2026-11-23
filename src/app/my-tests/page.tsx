@@ -78,7 +78,7 @@ export default function MyTestsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Technician Workbench (My Tests)"
-        description={`Active test execution queue and station work orders for ${user.full_name} in ${activeLab?.lab_name || "DQA Lab"}`}
+        description={`Active test execution queue and station work orders for ${user?.full_name || "Technician"} in ${activeLab?.lab_name || "DQA Lab"}`}
         breadcrumbs={[{ label: "Dashboard", href: "/" }, { label: "My Tests" }]}
       />
 

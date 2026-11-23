@@ -64,7 +64,7 @@ export default function ApprovalsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           approval_id: selectedApproval.approval_id,
-          approver_id: user.id || 1,
+          approver_id: user?.id || 1,
           decision: actionType === "approve" ? "approved" : actionType === "return" ? "returned" : "rejected",
           comment: comment.trim(),
         }),

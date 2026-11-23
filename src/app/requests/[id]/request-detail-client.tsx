@@ -108,7 +108,7 @@ export default function RequestDetailClient({ id }: { id: string }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "receive",
-          userId: user.id,
+          userId: user?.id || 1,
           comment: "Sample physically received and verified against serial tags at DQA storage",
         }),
       });
@@ -133,7 +133,7 @@ export default function RequestDetailClient({ id }: { id: string }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "decide",
-          userId: user.id,
+          userId: user?.id || 1,
           itemId: decisionItem.id,
           decision: decisionItem.decision,
           comment: decisionComment,
@@ -164,7 +164,7 @@ export default function RequestDetailClient({ id }: { id: string }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "force_close",
-          userId: user.id,
+          userId: user?.id || 1,
           reason: forceCloseReason,
         }),
       });
