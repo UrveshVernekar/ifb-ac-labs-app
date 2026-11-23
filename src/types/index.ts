@@ -69,6 +69,53 @@ export interface LabSetting {
   mail_cc_incharge: number;
   mail_cc_requestor: number;
   mail_cc_hod: number;
+  reapp_logistics?: number;
+  displaced_owner_approval?: number;
+  log_reminders?: number;
+  extend_all?: number;
+  parallel_both?: number;
+}
+
+export type TestExecutionType = 'CHAMBER' | 'EXTERNAL_LAB' | 'OFFLINE_BENCH';
+
+export interface TestMaster {
+  id: number;
+  lab_id: number;
+  category_id: number;
+  category_name?: string;
+  test_code: string;
+  test_name: string;
+  run_minutes: number;
+  duration_15m_minutes?: number | null;
+  install_minutes: number;
+  condition_minutes: number;
+  buffer_minutes: number;
+  test_condition?: string;
+  idu_db_temp?: number | null;
+  idu_wb_temp?: number | null;
+  odu_db_temp?: number | null;
+  odu_wb_temp?: number | null;
+  test_mode?: string;
+  execution_type: TestExecutionType;
+  ikit_applicable: number;
+  standard_ref?: string;
+  note?: string;
+  active: number;
+}
+
+export interface TestResultTemplate {
+  id: number;
+  test_id: number;
+  item_kind: 'FIELD' | 'IMAGE';
+  item_key: string;
+  item_label: string;
+  unit?: string | null;
+  data_type: 'number' | 'text' | 'image' | 'file';
+  is_required: number;
+  min_val?: number | null;
+  max_val?: number | null;
+  spec_key?: string | null;
+  active: number;
 }
 
 export type RequestState = 
