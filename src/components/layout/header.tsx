@@ -37,7 +37,7 @@ export interface HeaderProps {
 }
 
 export function Header({ onToggleSidebar }: HeaderProps) {
-  const { user, actualRole, effectiveRole, isSimulating, canSimulate, setSimulatedRole, clearSimulation } = useAuth();
+  const { user, actualRole, effectiveRole, isSimulating, canSimulate, setSimulatedRole, clearSimulation, logout } = useAuth();
 
   const simulationRoles: RoleCode[] = [
     "HOD",
@@ -50,6 +50,13 @@ export function Header({ onToggleSidebar }: HeaderProps) {
   ];
 
   const roleMeta = ROLES[effectiveRole];
+  const userName = user?.full_name || "User";
+  const userEmail = user?.email || "";
+  const userDept = user?.department || "";
+  const userInitials = userName
+    .split(" ")
+    .map((n) => n[0])
+    .join("") || "U";
 
   return (
     <header className="shrink-0 flex h-14 items-center justify-between gap-4 border-b bg-card/95 backdrop-blur-md px-4 sm:px-6 z-30">
@@ -92,15 +99,12 @@ export function Header({ onToggleSidebar }: HeaderProps) {
             <Button variant="ghost" className="h-9 px-2 gap-2 text-xs focus:outline-none">
               <Avatar className="h-7 w-7 border">
                 <AvatarFallback className="bg-primary/10 text-primary font-bold text-xs">
-                  {user.full_name
-                    .split(" ")
-                    .map((n) => n[0])
-                    .join("")}
+                  {userInitials}
                 </AvatarFallback>
               </Avatar>
               <div className="hidden md:flex flex-col items-start text-left leading-tight">
-                <span className="font-semibold text-foreground text-xs">{user.full_name}</span>
-                <span className="text-[10px] text-muted-foreground">{user.department}</span>
+                <span className="font-semibold text-foreground text-xs">{userName}</span>
+                <span className="text-[10px] text-muted-foreground">{userDept}</span>
               </div>
             </Button>
           </DropdownMenuTrigger>
@@ -108,8 +112,8 @@ export function Header({ onToggleSidebar }: HeaderProps) {
           <DropdownMenuContent align="end" className="w-64 text-xs">
             <DropdownMenuLabel className="font-normal p-3">
               <div className="flex flex-col space-y-1">
-                <p className="text-xs font-bold leading-none text-foreground">{user.full_name}</p>
-                <p className="text-[11px] leading-none text-muted-foreground">{user.email}</p>
+                <p className="text-xs font-bold leading-none text-foreground">{userName}</p>
+                <p className="text-[11px] leading-none text-muted-foreground">{userEmail}</p>
                 <div className="flex items-center gap-1.5 pt-1.5">
                   <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-semibold bg-primary/10 text-primary border-primary/20">
                     {roleMeta.name}
@@ -165,9 +169,17 @@ export function Header({ onToggleSidebar }: HeaderProps) {
             )}
 
             <DropdownMenuSeparator />
-            <DropdownMenuItem className="text-muted-foreground text-xs py-2">
+            <DropdownMenuItem className="text-muted-foreground text-xs py-2 select-none">
               <UserIcon className="h-3.5 w-3.5 mr-2" />
-              <span>Employee Code: {user.employee_code}</span>
+              <span>Employee Code: {user?.employee_code || "—"}</span>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={logout}
+              className="cursor-pointer text-destructive focus:text-destructive focus:bg-destructive/10 text-xs py-2 font-medium"
+            >
+              <LogOut className="h-3.5 w-3.5 mr-2" />
+              <span>Sign Out</span>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

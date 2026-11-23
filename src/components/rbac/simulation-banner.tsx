@@ -39,7 +39,7 @@ export function SimulationBanner() {
           <strong className="font-bold">SIMULATION ACTIVE:</strong> Operating as{" "}
           <span className="underline decoration-2 font-bold uppercase">{simRoleMeta.name} ({simulatedRole})</span>.{" "}
           <span className="opacity-80 hidden sm:inline">
-            Actual Identity: <strong>{user.full_name} ({user.employee_code} · Super Admin)</strong>.
+            Actual Identity: <strong>{user?.full_name || "Super Admin"} ({user?.employee_code || "10010082"} · Super Admin)</strong>.
           </span>
         </span>
       </div>

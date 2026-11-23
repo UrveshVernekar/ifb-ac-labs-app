@@ -115,7 +115,7 @@ export default function DashboardPage() {
     <div className="space-y-6">
       {/* Page Title & Quick Actions */}
       <PageHeader
-        title={`Welcome, ${user.full_name}`}
+        title={`Welcome, ${user?.full_name || "User"}`}
         description={`Operating in ${activeLab?.lab_name || "DQA Lab"} (${activeLab?.lab_code}) · Division: ${activeLab?.division || "AC"}`}
         actions={
           <div className="flex items-center gap-2">

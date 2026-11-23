@@ -1,36 +1,29 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { RoleCode, User, Lab } from "@/types";
 import { ROLES, canSimulate, hasModuleAccess, hasRole } from "@/lib/rbac";
 
-interface AuthContextType {
-  user: User;
+export interface AuthContextType {
+  user: User | null;
   actualRole: RoleCode;
   simulatedRole: RoleCode | null;
   effectiveRole: RoleCode;
   isSimulating: boolean;
   canSimulate: boolean;
+  isAuthenticated: boolean;
+  isLoading: boolean;
   activeLab: Lab | null;
   currentLab: Lab;
   availableLabs: Lab[];
+  login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  logout: () => Promise<void>;
   setSimulatedRole: (role: RoleCode | null) => void;
   clearSimulation: () => void;
   setActiveLab: (lab: Lab) => void;
   hasAccess: (moduleKey: string) => boolean;
   checkRole: (roles: RoleCode[]) => boolean;
 }
-
-// Initial Default User: Super Admin Urvesh Vernekar (10010082, IIOT)
-const DEFAULT_USER: User = {
-  id: 1,
-  employee_code: "10010082",
-  full_name: "Urvesh Vernekar",
-  email: "urvesh_vernekar@ifbglobal.com",
-  phone: "+91 98220 00000",
-  department: "IIOT",
-  active: 1,
-};
 
 const DEFAULT_LAB: Lab = {
   id: 1,
@@ -46,13 +39,45 @@ const DEFAULT_LAB: Lab = {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user] = useState<User>(DEFAULT_USER);
-  const actualRole: RoleCode = "SUPER_ADMIN";
+  const [user, setUser] = useState<User | null>(null);
+  const [actualRole, setActualRole] = useState<RoleCode>("REQ");
   const [simulatedRole, setSimulatedRoleState] = useState<RoleCode | null>(null);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
   const [activeLab, setActiveLab] = useState<Lab | null>(DEFAULT_LAB);
   const [availableLabs, setAvailableLabs] = useState<Lab[]>([DEFAULT_LAB]);
 
-  // Load available labs from API or fallback
+  // Initial Auth Check against /api/auth/me
+  useEffect(() => {
+    async function checkAuth() {
+      try {
+        const res = await fetch("/api/auth/me");
+        if (res.ok) {
+          const data = await res.json();
+          if (data.authenticated && data.user) {
+            setUser(data.user);
+            setActualRole(data.user.role_code || "REQ");
+            setIsAuthenticated(true);
+          } else {
+            setUser(null);
+            setIsAuthenticated(false);
+          }
+        } else {
+          setUser(null);
+          setIsAuthenticated(false);
+        }
+      } catch {
+        setUser(null);
+        setIsAuthenticated(false);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+
+    checkAuth();
+  }, []);
+
+  // Load available labs from API
   useEffect(() => {
     async function fetchLabs() {
       try {
@@ -71,6 +96,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     fetchLabs();
   }, []);
 
+  // Login handler
+  const login = async (email: string, password: string): Promise<{ success: boolean; error?: string }> => {
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        return { success: false, error: data.error || "Login failed" };
+      }
+
+      setUser(data.user);
+      setActualRole(data.user.role_code || "REQ");
+      setIsAuthenticated(true);
+      setSimulatedRoleState(null);
+
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err.message || "Network error. Please try again." };
+    }
+  };
+
+  // Logout handler
+  const logout = async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch (err) {
+      console.error("Logout error:", err);
+    } finally {
+      setUser(null);
+      setIsAuthenticated(false);
+      setSimulatedRoleState(null);
+      window.location.href = "/login";
+    }
+  };
+
   // Secure simulation guard: Only SUPER_ADMIN can trigger simulation
   const setSimulatedRole = (role: RoleCode | null) => {
     if (!canSimulate(actualRole)) {
@@ -87,13 +151,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const effectiveRole: RoleCode = simulatedRole || actualRole;
   const isSimulating = Boolean(simulatedRole && simulatedRole !== actualRole);
 
-  const hasAccess = (moduleKey: string) => {
+  const hasAccess = useCallback((moduleKey: string) => {
     return hasModuleAccess(effectiveRole, moduleKey);
-  };
+  }, [effectiveRole]);
 
-  const checkRole = (roles: RoleCode[]) => {
+  const checkRole = useCallback((roles: RoleCode[]) => {
     return hasRole(effectiveRole, roles);
-  };
+  }, [effectiveRole]);
 
   return (
     <AuthContext.Provider
@@ -104,9 +168,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         effectiveRole,
         isSimulating,
         canSimulate: canSimulate(actualRole),
+        isAuthenticated,
+        isLoading,
         activeLab,
         currentLab: activeLab || DEFAULT_LAB,
         availableLabs,
+        login,
+        logout,
         setSimulatedRole,
         clearSimulation,
         setActiveLab,
