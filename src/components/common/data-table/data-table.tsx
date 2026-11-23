@@ -92,9 +92,12 @@ export function DataTable<T extends Record<string, any>>({
     setCurrentPage(1);
   };
 
+  // Defensive guard for non-array data
+  const safeData = useMemo(() => (Array.isArray(data) ? data : []), [data]);
+
   // Filter & Search Processing
   const filteredData = useMemo(() => {
-    return data.filter((row) => {
+    return safeData.filter((row) => {
       // Global Search
       if (globalSearch.trim()) {
         const query = globalSearch.toLowerCase();

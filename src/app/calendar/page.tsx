@@ -1,39 +1,152 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useMemo } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { PageHeader } from "@/components/common/layout/page-header";
 import { DataTable } from "@/components/common/data-table/data-table";
-import { StatusBadge } from "@/components/common/layout/status-badge";
-import { ColumnConfig, ScheduleBlock } from "@/types";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { TimelineCalendar } from "@/components/calendar/timeline-calendar";
+import { CalendarLegend } from "@/components/calendar/calendar-legend";
+import { UnscheduledTray } from "@/components/calendar/unscheduled-tray";
+import { ColumnConfig, ScheduleBlock, LabFacility, LabSetting, UnscheduledTestItem } from "@/types";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Calendar as CalendarIcon, Clock, Lock } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Calendar as CalendarIcon,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Plus,
+  Table as TableIcon,
+  LayoutGrid,
+  Lock,
+  Layers,
+  Filter,
+} from "lucide-react";
 
 export default function CalendarPage() {
-  const { activeLab } = useAuth();
+  const { activeLab, user } = useAuth();
   const [blocks, setBlocks] = useState<ScheduleBlock[]>([]);
+  const [facilities, setFacilities] = useState<LabFacility[]>([]);
+  const [settings, setSettings] = useState<LabSetting | undefined>();
+  const [unscheduled, setUnscheduled] = useState<UnscheduledTestItem[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    async function fetchCalendar() {
-      setLoading(true);
-      try {
-        const labId = activeLab?.id || 1;
-        const res = await fetch(`/api/calendar?labId=${labId}`);
-        if (res.ok) {
-          const json = await res.json();
-          setBlocks(json);
-        }
-      } catch (err) {
-        console.error("Failed to load calendar blocks:", err);
-      } finally {
-        setLoading(false);
+  // Calendar view controls
+  const [mode, setMode] = useState<"both" | "kinte" | "hc">("both");
+  const [zoom, setZoom] = useState<"day" | "week" | "month">("week");
+  const [anchor, setAnchor] = useState<Date>(new Date());
+  const [viewFormat, setViewFormat] = useState<"gantt" | "table">("gantt");
+  const [showTray, setShowTray] = useState(true);
+
+  // Dropdown filters
+  const [selectedModel, setSelectedModel] = useState<string>("");
+  const [selectedReq, setSelectedReq] = useState<string>("");
+  const [selectedTech, setSelectedTech] = useState<string>("");
+
+  const fetchCalendar = async () => {
+    setLoading(true);
+    try {
+      const labId = activeLab?.id || 1;
+      const res = await fetch(`/api/calendar?labId=${labId}`);
+      if (res.ok) {
+        const json = await res.json();
+        setBlocks(json.blocks || []);
+        setFacilities(json.facilities || []);
+        setSettings(json.settings);
+        setUnscheduled(json.unscheduled || []);
       }
+    } catch (err) {
+      console.error("Failed to load calendar data:", err);
+    } finally {
+      setLoading(false);
     }
+  };
+
+  useEffect(() => {
     fetchCalendar();
   }, [activeLab]);
 
+  // Unique filter lists
+  const modelOptions = useMemo(() => {
+    const set = new Set<string>();
+    blocks.forEach((b) => b.model_code && set.add(b.model_code));
+    unscheduled.forEach((u) => u.model_code && set.add(u.model_code));
+    return Array.from(set).sort();
+  }, [blocks, unscheduled]);
+
+  const requestOptions = useMemo(() => {
+    const map = new Map<string, { id: number; no: string }>();
+    blocks.forEach((b) => b.request_no && map.set(b.request_no, { id: b.request_id || 0, no: b.request_no }));
+    return Array.from(map.values()).sort((a, b) => a.no.localeCompare(b.no));
+  }, [blocks]);
+
+  const technicianOptions = useMemo(() => {
+    const map = new Map<number, string>();
+    blocks.forEach((b) => b.technician_id && b.technician_name && map.set(b.technician_id, b.technician_name));
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [blocks]);
+
+  // Date Navigation handlers
+  const handleNav = (direction: number) => {
+    const newAnchor = new Date(anchor);
+    if (direction === 0) {
+      setAnchor(new Date());
+      return;
+    }
+    if (zoom === "day") {
+      newAnchor.setDate(newAnchor.getDate() + direction);
+    } else if (zoom === "week") {
+      newAnchor.setDate(newAnchor.getDate() + direction * 7);
+    } else if (zoom === "month") {
+      newAnchor.setMonth(newAnchor.getMonth() + direction);
+    }
+    setAnchor(newAnchor);
+  };
+
+  // Formatted date label for current view
+  const rangeLabel = useMemo(() => {
+    const d = new Date(anchor);
+    if (zoom === "day") {
+      return d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+    }
+    if (zoom === "month") {
+      return d.toLocaleDateString([], { month: "long", year: "numeric" });
+    }
+    // Week
+    const currentDay = d.getDay();
+    const diffToMon = currentDay === 0 ? -6 : 1 - currentDay;
+    const mon = new Date(d.getFullYear(), d.getMonth(), d.getDate() + diffToMon);
+    const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
+    return `${mon.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })} – ${sun.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: "numeric" })}`;
+  }, [anchor, zoom]);
+
+  // Export CSV Handler
+  const handleExportCSV = () => {
+    if (!blocks.length) return;
+    const headers = ["Block ID", "Facility", "Title", "Request No", "Model", "Technician", "Start", "End", "Status"];
+    const rows = blocks.map((b) => [
+      b.id,
+      b.facility_code || "",
+      `"${b.title.replace(/"/g, '""')}"`,
+      b.request_no || "",
+      b.model_code || "",
+      b.technician_name || "",
+      b.planned_start,
+      b.planned_end,
+      b.status,
+    ]);
+    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `Master_Calendar_${activeLab?.lab_code || "DQA"}_${new Date().toISOString().slice(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  // Table columns for DataTable view
   const columns: ColumnConfig<ScheduleBlock>[] = [
     {
       key: "facility_code",
@@ -60,15 +173,25 @@ export default function CalendarPage() {
       key: "request_no",
       header: "Request No.",
       sortable: true,
-      render: (row) => row.request_no || "Maintenance / Special",
+      render: (row) => (
+        <span className="font-mono text-xs">
+          {row.request_no || "Maintenance / Special"}
+        </span>
+      ),
+    },
+    {
+      key: "model_code",
+      header: "Product Model",
+      sortable: true,
+      render: (row) => row.model_code || "—",
     },
     {
       key: "planned_start",
       header: "Planned Start",
       sortable: true,
       render: (row) => (
-        <span className="text-muted-foreground whitespace-nowrap">
-          {new Date(row.planned_start).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+        <span className="text-muted-foreground whitespace-nowrap text-xs">
+          {new Date(row.planned_start).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}
         </span>
       ),
     },
@@ -77,8 +200,8 @@ export default function CalendarPage() {
       header: "Planned End",
       sortable: true,
       render: (row) => (
-        <span className="text-muted-foreground whitespace-nowrap">
-          {new Date(row.planned_end).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+        <span className="text-muted-foreground whitespace-nowrap text-xs">
+          {new Date(row.planned_end).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}
         </span>
       ),
     },
@@ -104,24 +227,230 @@ export default function CalendarPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
-        title="Master Calendar & Planning Timeline"
-        description={`Chamber schedule blocks and testing Gantt timeline for ${activeLab?.lab_name || "DQA Lab"}`}
+        title="Master Calendar"
+        description="The single DQA calendar · Kinte (1 lane) · H&C (Line 1 + Line 2) · drag blocks to re-plan"
         breadcrumbs={[{ label: "Dashboard", href: "/" }, { label: "Master Calendar" }]}
+        actions={
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setViewFormat(viewFormat === "gantt" ? "table" : "gantt")}
+              className="gap-1.5 text-xs"
+            >
+              {viewFormat === "gantt" ? <TableIcon className="h-3.5 w-3.5" /> : <LayoutGrid className="h-3.5 w-3.5" />}
+              <span>{viewFormat === "gantt" ? "Table View" : "Timeline View"}</span>
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowTray(!showTray)}
+              className="gap-1.5 text-xs"
+            >
+              <Layers className="h-3.5 w-3.5" />
+              <span>{showTray ? "Hide Unscheduled" : `Unscheduled (${unscheduled.length})`}</span>
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleExportCSV}
+              className="gap-1.5 text-xs"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Export CSV</span>
+            </Button>
+
+            <Button size="sm" className="gap-1.5 text-xs">
+              <Plus className="h-3.5 w-3.5" />
+              <span>Special request</span>
+            </Button>
+          </div>
+        }
       />
 
-      <DataTable
-        data={blocks}
-        columns={columns}
-        pageSizeOptions={[5, 10, 25, 50]}
-        defaultPageSize={10}
-        enableExport={true}
-        exportFileName={`Calendar_Blocks_${activeLab?.lab_code || "DQA"}`}
-        searchPlaceholder="Search blocks by title, chamber, request..."
-        isLoading={loading}
-        emptyText="No scheduled blocks found for this laboratory."
-      />
+      {viewFormat === "table" ? (
+        <DataTable
+          data={blocks}
+          columns={columns}
+          pageSizeOptions={[10, 20, 50]}
+          defaultPageSize={10}
+          enableExport={true}
+          exportFileName={`Master_Calendar_${activeLab?.lab_code || "DQA"}`}
+          searchPlaceholder="Search schedule blocks..."
+          isLoading={loading}
+          emptyText="No scheduled blocks found."
+        />
+      ) : (
+        <div className={`grid grid-cols-1 ${showTray ? "xl:grid-cols-[1fr_300px]" : ""} gap-5 items-start`}>
+          {/* Main Gantt Canvas & Toolbar */}
+          <div className="space-y-4 min-w-0">
+            <Card className="border shadow-2xs overflow-hidden">
+              {/* Calendar Toolbar (Facility, Zoom, Nav, Filters) */}
+              <div className="p-3 border-b bg-card flex flex-wrap items-center justify-between gap-3 text-xs">
+                {/* Left controls: Facility segment + Zoom segment */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Facility View */}
+                  <div className="inline-flex rounded-md border bg-muted/40 p-0.5">
+                    <button
+                      onClick={() => setMode("both")}
+                      className={`px-2.5 py-1 text-xs font-medium rounded transition-all ${
+                        mode === "both" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Both labs
+                    </button>
+                    <button
+                      onClick={() => setMode("kinte")}
+                      className={`px-2.5 py-1 text-xs font-medium rounded transition-all ${
+                        mode === "kinte" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Kinte
+                    </button>
+                    <button
+                      onClick={() => setMode("hc")}
+                      className={`px-2.5 py-1 text-xs font-medium rounded transition-all ${
+                        mode === "hc" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      H&amp;C
+                    </button>
+                  </div>
+
+                  {/* Zoom View */}
+                  <div className="inline-flex rounded-md border bg-muted/40 p-0.5">
+                    <button
+                      onClick={() => setZoom("day")}
+                      className={`px-2.5 py-1 text-xs font-medium rounded transition-all ${
+                        zoom === "day" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Day
+                    </button>
+                    <button
+                      onClick={() => setZoom("week")}
+                      className={`px-2.5 py-1 text-xs font-medium rounded transition-all ${
+                        zoom === "week" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Week
+                    </button>
+                    <button
+                      onClick={() => setZoom("month")}
+                      className={`px-2.5 py-1 text-xs font-medium rounded transition-all ${
+                        zoom === "month" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Month
+                    </button>
+                  </div>
+
+                  {/* Date Navigation */}
+                  <div className="flex items-center gap-1">
+                    <Button variant="outline" size="sm" onClick={() => handleNav(-1)} className="h-7 w-7 p-0">
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => handleNav(0)} className="h-7 px-2.5 text-xs">
+                      Today
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => handleNav(1)} className="h-7 w-7 p-0">
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+
+                  <span className="font-semibold text-foreground text-xs pl-1">
+                    {rangeLabel}
+                  </span>
+                </div>
+
+                {/* Right controls: Filters */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={selectedModel}
+                    onChange={(e) => setSelectedModel(e.target.value)}
+                    className="h-7 px-2 border rounded bg-background text-xs text-foreground focus:outline-hidden"
+                  >
+                    <option value="">All models</option>
+                    {modelOptions.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={selectedReq}
+                    onChange={(e) => setSelectedReq(e.target.value)}
+                    className="h-7 px-2 border rounded bg-background text-xs text-foreground focus:outline-hidden max-w-[140px]"
+                  >
+                    <option value="">All requests</option>
+                    {requestOptions.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.no.split("/").slice(-2).join("/")}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={selectedTech}
+                    onChange={(e) => setSelectedTech(e.target.value)}
+                    className="h-7 px-2 border rounded bg-background text-xs text-foreground focus:outline-hidden max-w-[130px]"
+                  >
+                    <option value="">All technicians</option>
+                    {technicianOptions.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Gantt Calendar View */}
+              <div className="p-3">
+                <TimelineCalendar
+                  blocks={blocks}
+                  facilities={facilities}
+                  settings={settings}
+                  mode={mode}
+                  zoom={zoom}
+                  anchor={anchor}
+                  compact={false}
+                  filter={{
+                    model: selectedModel,
+                    req: selectedReq,
+                    tech: selectedTech,
+                  }}
+                />
+              </div>
+
+              {/* Legend Footer */}
+              <div className="p-3 border-t bg-muted/20">
+                <CalendarLegend />
+              </div>
+            </Card>
+          </div>
+
+          {/* Right-side Unscheduled Tray */}
+          {showTray && (
+            <div className="w-full">
+              <UnscheduledTray
+                items={unscheduled}
+                onAllotAll={(reqId, items) => {
+                  alert(`Allotting all ${items.length} tests for request ID ${reqId} to earliest free slots on the calendar.`);
+                }}
+                onAllotItem={(item) => {
+                  alert(`Placing test "${item.test_name}" (${item.total_duration_minutes}m) on the master calendar.`);
+                }}
+              />
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

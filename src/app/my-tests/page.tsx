@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Play, CheckCircle, Clock } from "lucide-react";
 
 export default function MyTestsPage() {
-  const { user, activeLab } = useAuth();
+  const { user, effectiveRole, activeLab } = useAuth();
   const [tasks, setTasks] = useState<ScheduleBlock[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -22,8 +22,13 @@ export default function MyTestsPage() {
         const res = await fetch(`/api/calendar?labId=${labId}`);
         if (res.ok) {
           const json = await res.json();
-          // Filter tasks assigned to current technician or planned
-          setTasks(json);
+          const blocksList: ScheduleBlock[] = Array.isArray(json) ? json : json.blocks || [];
+          // Filter tasks assigned to current technician or all if admin/incharge
+          const isTech = effectiveRole === "TECH";
+          const userTasks = isTech && user?.id
+            ? blocksList.filter((b) => b.technician_id === user.id)
+            : blocksList;
+          setTasks(userTasks);
         }
       } catch (err) {
         console.error("Failed to load technician tasks:", err);
@@ -32,33 +37,63 @@ export default function MyTestsPage() {
       }
     }
     fetchTasks();
-  }, [activeLab]);
+  }, [activeLab, user, effectiveRole]);
 
   const columns: ColumnConfig<ScheduleBlock>[] = [
     {
       key: "facility_code",
       header: "Station",
-      render: (row) => <span className="font-mono font-bold text-xs">{row.facility_code}</span>,
+      sortable: true,
+      render: (row) => (
+        <span className="font-mono font-bold text-xs px-2 py-0.5 rounded bg-muted">
+          {row.facility_code}
+        </span>
+      ),
     },
     {
       key: "title",
       header: "Test Operation",
       sortable: true,
-      render: (row) => <span className="font-semibold text-foreground">{row.title}</span>,
+      render: (row) => (
+        <div>
+          <span className="font-semibold text-foreground text-xs">{row.title}</span>
+          {row.model_code && (
+            <span className="block text-[11px] font-mono text-muted-foreground">
+              {row.model_code} {row.model_name ? `(${row.model_name})` : ""}
+            </span>
+          )}
+        </div>
+      ),
     },
     {
       key: "request_no",
       header: "Request Ref.",
       sortable: true,
-      render: (row) => row.request_no || "—",
+      render: (row) => (
+        <span className="font-mono text-xs">{row.request_no || "—"}</span>
+      ),
     },
     {
       key: "planned_start",
       header: "Scheduled Window",
+      sortable: true,
       render: (row) => (
-        <span className="text-muted-foreground text-xs whitespace-nowrap">
-          {new Date(row.planned_start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} -{" "}
-          {new Date(row.planned_end).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+        <div className="text-muted-foreground text-xs whitespace-nowrap">
+          <div>{new Date(row.planned_start).toLocaleDateString([], { month: "short", day: "numeric" })}</div>
+          <div className="font-mono text-[11px]">
+            {new Date(row.planned_start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} –{" "}
+            {new Date(row.planned_end).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "technician_name",
+      header: "Technician",
+      sortable: true,
+      render: (row) => (
+        <span className="text-xs text-foreground font-medium">
+          {row.technician_name || "Unassigned"}
         </span>
       ),
     },
@@ -66,11 +101,21 @@ export default function MyTestsPage() {
       key: "status",
       header: "Status",
       sortable: true,
-      render: (row) => (
-        <span className="text-xs capitalize font-semibold">
-          {row.status}
-        </span>
-      ),
+      render: (row) => {
+        let badgeColor = "bg-muted text-muted-foreground";
+        if (row.status === "completed") {
+          badgeColor = "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300";
+        } else if (row.status === "inprogress") {
+          badgeColor = "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300";
+        } else if (row.status === "delayed") {
+          badgeColor = "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300";
+        }
+        return (
+          <span className={`text-[11px] px-2 py-0.5 rounded font-semibold capitalize ${badgeColor}`}>
+            {row.status}
+          </span>
+        );
+      },
     },
   ];
 

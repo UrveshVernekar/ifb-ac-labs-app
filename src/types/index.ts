@@ -194,24 +194,67 @@ export interface TestRequestItem {
 
 export interface ScheduleBlock {
   id: number;
+  block_id?: number;
   lab_id: number;
   facility_id: number;
   facility_code?: string;
+  facility_name?: string;
   block_kind: 'test' | 'special';
   request_item_id?: number;
   special_request_id?: number;
   title: string;
   planned_start: string;
   planned_end: string;
+  base_end?: string | null;
   actual_start?: string;
   actual_end?: string;
   status: 'planned' | 'inprogress' | 'delayed' | 'completed' | 'cancelled' | 'locked';
   is_locked: number;
   technician_id?: number;
   technician_name?: string;
-  scheduling_mode: 'auto' | 'manual';
+  scheduling_mode?: 'auto' | 'manual';
   request_no?: string;
-  active: number;
+  request_id?: number;
+  model_code?: string;
+  model_name?: string;
+  test_code?: string;
+  execution_type?: TestExecutionType;
+  technician_remark?: 'OK' | 'NG';
+  decision_comment?: string;
+  total_delay_minutes?: number;
+  delay_reason?: string;
+  active?: number;
+}
+
+export interface UnscheduledTestItem {
+  item_id: number;
+  request_id: number;
+  request_no: string;
+  request_state: string;
+  model_code?: string;
+  model_name?: string;
+  test_id: number;
+  test_code: string;
+  test_name: string;
+  run_minutes: number;
+  install_minutes: number;
+  condition_minutes: number;
+  buffer_minutes: number;
+  total_duration_minutes: number;
+  capable_facilities?: string;
+}
+
+export interface DelayLogRecord {
+  id: number;
+  block_id: number;
+  delay_reason: string;
+  delay_minutes: number;
+  notes?: string;
+  logged_at: string;
+  title: string;
+  facility_code: string;
+  facility_name: string;
+  logged_by_name?: string;
 }
 
 export interface NCRRecord {

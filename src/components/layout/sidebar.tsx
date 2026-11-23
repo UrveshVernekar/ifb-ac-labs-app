@@ -70,9 +70,8 @@ export function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse }: Side
 
       {/* Sidebar Container */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex flex-col border-r bg-card transition-all duration-300 h-full shrink-0 lg:static lg:z-0 ${
-          isCollapsed ? "w-16" : "w-64"
-        } ${isOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
+        className={`fixed inset-y-0 left-0 z-50 flex flex-col border-r bg-card transition-all duration-300 h-full shrink-0 lg:static lg:z-0 ${isCollapsed ? "w-16" : "w-64"
+          } ${isOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
       >
         {/* Sidebar Header / Brand */}
         <div className="flex h-14 shrink-0 items-center justify-between px-3 border-b">
@@ -109,11 +108,10 @@ export function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse }: Side
                 key={item.href}
                 href={item.href}
                 onClick={onClose}
-                className={`flex items-center gap-3 px-3 py-2 rounded-md text-xs font-medium transition-colors ${
-                  isActive
+                className={`flex items-center gap-3 px-3 py-2 rounded-md text-xs font-medium transition-colors ${isActive
                     ? "bg-primary text-primary-foreground font-semibold shadow-2xs"
                     : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                } ${isCollapsed ? "justify-center px-2" : ""}`}
+                  } ${isCollapsed ? "justify-center px-2" : ""}`}
                 title={isCollapsed ? item.label : undefined}
               >
                 <Icon className="h-4 w-4 shrink-0" />
@@ -126,7 +124,7 @@ export function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse }: Side
         {/* Sidebar Footer Info */}
         {!isCollapsed && (
           <div className="shrink-0 p-3 border-t bg-muted/20 text-[11px] text-muted-foreground text-center">
-            <span className="font-semibold text-foreground">IFB AC Quality</span> · v1.0.0
+            <span className="font-semibold text-foreground">IFB IIoT</span> · v1.0.0
           </div>
         )}
       </aside>
