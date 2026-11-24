@@ -397,12 +397,8 @@ export function TimelineCalendar({
                     } else if (b.status === "cancelled") {
                       containerCls += " bg-slate-300 dark:bg-slate-800 border-slate-600 text-slate-700 opacity-60";
                     } else {
-                      // Planned: mint hatched background
-                      containerCls += " border-[#16a34a] text-[#14532d] dark:text-[#bbf7d0]";
-                      bgStyle = {
-                        background:
-                          "repeating-linear-gradient(135deg, rgba(220, 252, 231, 0.9), rgba(220, 252, 231, 0.9) 6px, rgba(187, 247, 208, 0.9) 6px, rgba(187, 247, 208, 0.9) 9px)",
-                      };
+                      // Planned: mint hatched in light mode, deep emerald hatched in dark mode
+                      containerCls += " bg-[repeating-linear-gradient(135deg,#dcfce7,#dcfce7_6px,#bbf7d0_6px,#bbf7d0_9px)] dark:bg-[repeating-linear-gradient(135deg,#064e3b,#064e3b_6px,#065f46_6px,#065f46_9px)] border-[#16a34a] dark:border-[#10b981] text-[#064e3b] dark:text-[#f0fdf4]";
                     }
 
                     const startTimeStr = new Date(b.planned_start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });

@@ -8,12 +8,7 @@ export function CalendarLegend() {
       {/* Planned */}
       <span className="inline-flex items-center gap-1.5">
         <span
-          className="inline-block w-4 h-2.5 rounded-xs shrink-0"
-          style={{
-            background:
-              "repeating-linear-gradient(135deg, #dcfce7, #dcfce7 4px, #bbf7d0 4px, #bbf7d0 6px)",
-            border: "1.5px solid #16a34a",
-          }}
+          className="inline-block w-4 h-2.5 rounded-xs shrink-0 border border-[#16a34a] dark:border-[#10b981] bg-[repeating-linear-gradient(135deg,#dcfce7,#dcfce7_4px,#bbf7d0_4px,#bbf7d0_6px)] dark:bg-[repeating-linear-gradient(135deg,#064e3b,#064e3b_4px,#047857_4px,#047857_6px)]"
         />
         <span className="font-medium text-foreground">Planned</span>
       </span>
