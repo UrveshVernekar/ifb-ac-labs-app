@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useState, Suspense } from "react";
+import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
-import { validatePasswordCriteria } from "@/lib/auth";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -15,8 +15,6 @@ import {
   Mail,
   Eye,
   EyeOff,
-  CheckCircle2,
-  XCircle,
   AlertCircle,
   Loader2,
   ShieldCheck,
@@ -80,9 +78,6 @@ function LoginForm() {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Live password criteria validation
-  const validation = validatePasswordCriteria(password);
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
@@ -119,9 +114,20 @@ function LoginForm() {
     <div className="min-h-screen w-full flex flex-col justify-between bg-background text-foreground antialiased selection:bg-primary/20 selection:text-primary">
       {/* Top Bar with Brand & Theme Toggle */}
       <header className="flex h-14 items-center justify-between px-6 border-b bg-card/60 backdrop-blur-md">
-        <div className="flex items-center gap-2 font-bold tracking-tight text-lg">
-          <span className="text-red-600 dark:text-red-500 font-black tracking-normal">IFB</span>
-          <span className="text-foreground">LABS</span>
+        <div className="flex items-center gap-2.5 font-bold tracking-tight text-lg">
+          <div className="relative w-20 h-6">
+            <Image
+              src="/images/IFB.png"
+              alt="IFB Logo"
+              fill
+              sizes="80px"
+              className="object-contain dark:brightness-0 dark:invert"
+              priority
+            />
+          </div>
+          <span className="text-foreground font-black text-sm tracking-tight">
+            LABS
+          </span>
           <div className="h-4 w-px bg-border mx-1" />
           <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
             Quality Assurance Portal
@@ -135,9 +141,16 @@ function LoginForm() {
         <div className="w-full max-w-md space-y-6">
           {/* Card Header & Brand */}
           <Card className="border shadow-lg">
-            <CardHeader className="space-y-1.5 text-center pb-4">
-              <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary border border-primary/20">
-                <ShieldCheck className="h-6 w-6" />
+            <CardHeader className="space-y-2 text-center pb-4">
+              <div className="relative w-36 h-10 mx-auto mb-1">
+                <Image
+                  src="/images/IFB.png"
+                  alt="IFB Logo"
+                  fill
+                  sizes="144px"
+                  className="object-contain dark:brightness-0 dark:invert"
+                  priority
+                />
               </div>
               <CardTitle className="text-xl font-bold tracking-tight">
                 Sign In to Your Account
@@ -204,67 +217,6 @@ function LoginForm() {
                   </div>
                 </div>
 
-                {/* Password Criteria Checklist (Realtime Indicator) */}
-                {password.length > 0 && (
-                  <div className="p-3 rounded-lg border bg-muted/30 space-y-1.5 text-[11px]">
-                    <span className="font-semibold text-muted-foreground block text-[10px] uppercase tracking-wider">
-                      Password Requirements:
-                    </span>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <div className="flex items-center gap-1.5">
-                        {validation.criteria.minLength ? (
-                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        ) : (
-                          <XCircle className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                        )}
-                        <span className={validation.criteria.minLength ? "text-emerald-700 dark:text-emerald-300 font-medium" : "text-muted-foreground"}>
-                          Min 8 characters
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {validation.criteria.hasUppercase ? (
-                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        ) : (
-                          <XCircle className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                        )}
-                        <span className={validation.criteria.hasUppercase ? "text-emerald-700 dark:text-emerald-300 font-medium" : "text-muted-foreground"}>
-                          1 Uppercase letter
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {validation.criteria.hasLowercase ? (
-                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        ) : (
-                          <XCircle className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                        )}
-                        <span className={validation.criteria.hasLowercase ? "text-emerald-700 dark:text-emerald-300 font-medium" : "text-muted-foreground"}>
-                          1 Lowercase letter
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {validation.criteria.hasNumber ? (
-                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        ) : (
-                          <XCircle className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                        )}
-                        <span className={validation.criteria.hasNumber ? "text-emerald-700 dark:text-emerald-300 font-medium" : "text-muted-foreground"}>
-                          1 Number (0-9)
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 col-span-2">
-                        {validation.criteria.hasSpecial ? (
-                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        ) : (
-                          <XCircle className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                        )}
-                        <span className={validation.criteria.hasSpecial ? "text-emerald-700 dark:text-emerald-300 font-medium" : "text-muted-foreground"}>
-                          1 Special character (!@#$%^&*)
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
                 {/* Remember Me */}
                 <div className="flex items-center justify-between text-xs">
                   <label className="flex items-center gap-2 cursor-pointer select-none">
@@ -293,47 +245,18 @@ function LoginForm() {
                 </Button>
               </form>
             </CardContent>
-
-            {/* Quick Demo Credentials Autofill Accordion */}
-            <CardFooter className="flex flex-col gap-3 pt-0 border-t bg-muted/15 p-4 rounded-b-xl text-xs">
-              <div className="flex items-center justify-between w-full">
-                <div className="flex items-center gap-1.5 text-muted-foreground font-semibold">
-                  <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                  <span>Quick Test Login (Demo Accounts):</span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-2 w-full">
-                {DEMO_PERSONAS.slice(0, 3).map((p) => (
-                  <button
-                    key={p.role}
-                    type="button"
-                    onClick={() => handleSelectDemo(p)}
-                    className="flex items-center justify-between p-2 rounded-md border bg-background hover:bg-muted/50 transition-colors text-left"
-                  >
-                    <div className="flex items-center gap-2">
-                      <UserCheck className="h-3.5 w-3.5 text-primary" />
-                      <div>
-                        <span className="font-semibold text-foreground text-xs">{p.name}</span>
-                        <span className="text-[10px] text-muted-foreground block">{p.email}</span>
-                      </div>
-                    </div>
-                    <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-medium">
-                      {p.roleName}
-                    </Badge>
-                  </button>
-                ))}
-              </div>
-            </CardFooter>
           </Card>
 
           {/* Footer Notice */}
           <div className="text-center text-[11px] text-muted-foreground space-y-1">
-            <p>
-              IFB Industries Ltd. · Refrigeration & Air Conditioning Division
-            </p>
+            {/* <p>
+              IFB Industries Ltd. AC Division
+            </p> */}
             <p className="text-[10px] opacity-75">
               Secure AES-256 JWT Authentication · MySQL 8.0 <span className="font-mono">lab_db</span>
+            </p>
+            <p>
+              Developed with ❤️ by the IIoT Team
             </p>
           </div>
         </div>

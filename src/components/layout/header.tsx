@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import Link from "next/link";
 import { useAuth } from "@/hooks/use-auth";
 import { ROLES } from "@/lib/rbac";
 import { RoleCode } from "@/types";
@@ -24,10 +24,10 @@ import {
   Bell,
   Menu,
   User as UserIcon,
-  ShieldAlert,
+  // ShieldAlert,
   ArrowRightLeft,
   LogOut,
-  Building,
+  // Building,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 
@@ -73,11 +73,11 @@ export function Header({ onToggleSidebar }: HeaderProps) {
         </Button>
 
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5 font-bold tracking-tight text-base sm:text-lg">
-            <span className="text-red-600 dark:text-red-500 font-black">IFB</span>
-            <span className="text-foreground">LABS</span>
-          </div>
-          <div className="hidden sm:block h-4 w-px bg-border" />
+          <Link href="/" className="flex items-center gap-1.5 font-bold tracking-tight text-base sm:text-lg">
+            {/* <span className="text-red-600 dark:text-red-500 font-black">IFB</span> */}
+            <span className="text-foreground">LAB</span>
+          </Link>
+          {/* <div className="hidden sm:block h-4 w-px bg-border" /> */}
           <LabSwitcher />
         </div>
       </div>
