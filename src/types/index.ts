@@ -208,7 +208,7 @@ export interface ScheduleBlock {
   base_end?: string | null;
   actual_start?: string;
   actual_end?: string;
-  status: 'planned' | 'inprogress' | 'delayed' | 'completed' | 'cancelled' | 'locked';
+  status: 'planned' | 'inprogress' | 'delayed' | 'ended' | 'completed' | 'cancelled' | 'locked';
   is_locked: number;
   technician_id?: number;
   technician_name?: string;
@@ -396,7 +396,19 @@ export interface TrendModelOverview {
 
 export interface RequestDetail extends TestRequest {
   serials: { id: number; unit_type: 'IDU' | 'ODU' | 'OTHER'; serial_no: string }[];
-  items: (TestRequestItem & { test_name: string; test_category: string; facility_code?: string; facility_name?: string; planned_start?: string; planned_end?: string })[];
+  items: (TestRequestItem & {
+    test_name: string;
+    test_category: string;
+    test_code?: string;
+    run_minutes?: number;
+    install_minutes?: number;
+    condition_minutes?: number;
+    buffer_minutes?: number;
+    facility_code?: string;
+    facility_name?: string;
+    planned_start?: string;
+    planned_end?: string;
+  })[];
   timeline: { id: number; action: string; comment?: string; user_name: string; created_at: string; is_override?: boolean; kind?: string }[];
   approvals: { id: number; role_code: string; approver_name: string; decision: string; comment?: string; action_timestamp?: string }[];
   ncrs: NCRRecord[];

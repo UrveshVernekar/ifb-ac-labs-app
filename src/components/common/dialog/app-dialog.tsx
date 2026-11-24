@@ -62,11 +62,11 @@ export function AppDialog({
   };
 
   const sizeClasses = {
-    sm: "max-w-sm",
-    md: "max-w-lg",
-    lg: "max-w-2xl",
-    xl: "max-w-4xl",
-    full: "max-w-[95vw] max-h-[95vh]",
+    sm: "max-w-sm sm:max-w-sm",
+    md: "max-w-lg sm:max-w-lg",
+    lg: "max-w-2xl sm:max-w-2xl",
+    xl: "max-w-4xl sm:max-w-4xl",
+    full: "max-w-[95vw] sm:max-w-[95vw] max-h-[95vh]",
   };
 
   const handleSecondary = () => {

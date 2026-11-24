@@ -223,6 +223,103 @@ export async function PATCH(
       return NextResponse.json({ success: true, message: 'Request force closed successfully' });
     }
 
+    if (action === 'edit_request') {
+      const { need_by_date, criticality, purpose } = body;
+      await query(
+        `UPDATE test_request 
+         SET need_by_date = COALESCE(?, need_by_date), 
+             criticality = COALESCE(?, criticality), 
+             purpose = COALESCE(?, purpose),
+             updated_by = ?, updated_at = NOW()
+         WHERE id = ?`,
+        [need_by_date || null, criticality || null, purpose || null, userId, requestId]
+      );
+      return NextResponse.json({ success: true, message: 'Request parameters updated' });
+    }
+
+    if (action === 'add_tests') {
+      const { tids, pic = 'HOD', comment: addComment = '' } = body;
+      if (!tids || !Array.isArray(tids) || tids.length === 0) {
+        return NextResponse.json({ error: 'Pick at least one test to add' }, { status: 400 });
+      }
+
+      const reqRows: any[] = await query(`SELECT id, request_no, lab_id, state FROM test_request WHERE id = ?`, [requestId]);
+      if (!reqRows.length) {
+        return NextResponse.json({ error: 'Request not found' }, { status: 404 });
+      }
+      const req = reqRows[0];
+
+      const existingItems: any[] = await query(`SELECT test_id FROM test_request_item WHERE request_id = ? AND active = 1`, [requestId]);
+      const existingTestIds = new Set(existingItems.map((x: any) => Number(x.test_id)));
+      const toAdd = tids.map(Number).filter(tid => !existingTestIds.has(tid));
+
+      if (toAdd.length === 0) {
+        return NextResponse.json({ error: 'Selected tests are already on this request' }, { status: 400 });
+      }
+
+      for (const tid of toAdd) {
+        await query(
+          `INSERT INTO test_request_item (request_id, test_id, ikit_length, status, active, created_by, created_at)
+           VALUES (?, ?, '3.0m', 'unscheduled', 1, ?, NOW())`,
+          [requestId, tid, userId]
+        );
+      }
+
+      await query(
+        `UPDATE test_request SET state = 'REAPPROVAL', updated_by = ?, updated_at = NOW() WHERE id = ?`,
+        [userId, requestId]
+      );
+
+      const cycleRows: any[] = await query(
+        `SELECT COALESCE(MAX(cycle_number), 0) + 1 AS next_cycle FROM request_approval_history WHERE request_id = ?`,
+        [requestId]
+      );
+      const nextCycle = cycleRows?.[0]?.next_cycle || 2;
+
+      // HOD approver id: 2 (Rajesh Kamat)
+      await query(
+        `INSERT INTO request_approval_history (request_id, approval_stage, cycle_number, role_code, approver_id, decision, comment, active, created_by, created_at)
+         VALUES (?, 'reapproval', ?, 'HOD', 2, 'pending', '', 1, ?, NOW())`,
+        [requestId, nextCycle, userId]
+      );
+
+      if (pic === 'HOD+RD') {
+        // RD approver id: 4 (Sneha Fernandes)
+        await query(
+          `INSERT INTO request_approval_history (request_id, approval_stage, cycle_number, role_code, approver_id, decision, comment, active, created_by, created_at)
+           VALUES (?, 'reapproval', ?, 'RD', 4, 'pending', '', 1, ?, NOW())`,
+          [requestId, nextCycle, userId]
+        );
+      }
+
+      const testNames: any[] = await query(`SELECT test_name FROM test_master WHERE id IN (${toAdd.join(',')})`);
+      const namesStr = testNames.map((x: any) => x.test_name).join(', ');
+
+      await query(
+        `INSERT INTO audit_log (lab_id, user_id, action_name, entity_name, entity_id, reference_no, action_details, created_at)
+         VALUES (?, ?, 'ADD_TESTS_REAPPROVAL', 'test_request', ?, ?, ?, NOW())`,
+        [
+          req.lab_id,
+          userId,
+          requestId,
+          req.request_no,
+          JSON.stringify({
+            tests_count: toAdd.length,
+            tests: namesStr,
+            pic,
+            comment: addComment || '',
+          }),
+        ]
+      );
+
+      return NextResponse.json({
+        success: true,
+        message: `Added ${toAdd.length} test(s) to requisition. Sent for re-approval.`,
+        count: toAdd.length,
+        state: 'REAPPROVAL',
+      });
+    }
+
     return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
   } catch (error: any) {
     console.error('Error updating request:', error);
