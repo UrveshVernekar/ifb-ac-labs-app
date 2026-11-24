@@ -107,6 +107,17 @@ function toLocalDatetimeInput(date: Date): string {
   return `${y}-${m}-${d}T${hh}:${mm}`;
 }
 
+function toLocalSqlDatetime(date: Date): string {
+  const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+  const y = date.getFullYear();
+  const m = pad(date.getMonth() + 1);
+  const d = pad(date.getDate());
+  const hh = pad(date.getHours());
+  const mm = pad(date.getMinutes());
+  const ss = pad(date.getSeconds());
+  return `${y}-${m}-${d} ${hh}:${mm}:${ss}`;
+}
+
 export function AllotTestsDialog({
   isOpen,
   onClose,
@@ -460,8 +471,8 @@ export function AllotTestsDialog({
           item_id: it.item_id,
           facility_code: it.lab === "K" ? "K" : it.line,
           facility_id: it.lab === "K" ? 1 : it.line === "H1" ? 2 : it.line === "H2" ? 3 : 2,
-          planned_start: slot ? slot.start.toISOString().slice(0, 19).replace("T", " ") : new Date().toISOString(),
-          planned_end: slot ? slot.end.toISOString().slice(0, 19).replace("T", " ") : new Date().toISOString(),
+          planned_start: slot ? toLocalSqlDatetime(slot.start) : toLocalSqlDatetime(new Date()),
+          planned_end: slot ? toLocalSqlDatetime(slot.end) : toLocalSqlDatetime(new Date()),
           technician_id: it.technician_id,
           scheduling_mode: it.mode,
           extra: it.extra,

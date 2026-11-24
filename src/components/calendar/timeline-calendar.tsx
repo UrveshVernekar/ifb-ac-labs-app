@@ -184,14 +184,22 @@ export function TimelineCalendar({
     return cols;
   }, [rangeStart, rangeEnd, pxPerMs, zoom, workStartMin, workEndMin, sundayOff]);
 
-  // Center horizontally on NOW or 08:00 AM on mount
+  // Track the view key we last centered for so we only center on mount / view switch
+  const lastCenteredViewRef = useRef<string | null>(null);
+
+  // Center horizontally on NOW or 08:00 AM on mount / anchor navigation
   useEffect(() => {
     if (!containerRef.current) return;
+    const viewKey = `${zoom}-${new Date(anchor).toDateString()}`;
+    if (lastCenteredViewRef.current === viewKey) return;
+
     const container = containerRef.current;
     if (showNow && nowLeft > 0) {
       container.scrollLeft = Math.max(0, nowLeft - container.clientWidth / 2);
+      lastCenteredViewRef.current = viewKey;
     } else if (zoom === "day") {
       container.scrollLeft = Math.max(0, 8 * pph - 40);
+      lastCenteredViewRef.current = viewKey;
     } else {
       // Find closest block
       const firstBlock = blocks.find((b) => {
@@ -202,6 +210,9 @@ export function TimelineCalendar({
         const bStart = new Date(firstBlock.planned_start).getTime();
         const bLeft = (bStart - rangeStart) * pxPerMs;
         container.scrollLeft = Math.max(0, bLeft - 120);
+        lastCenteredViewRef.current = viewKey;
+      } else if (blocks.length > 0) {
+        lastCenteredViewRef.current = viewKey;
       }
     }
   }, [anchor, zoom, showNow, nowLeft, pxPerMs, rangeStart, rangeEnd, blocks, pph]);
@@ -492,7 +503,7 @@ export function TimelineCalendar({
         <div
           className="fixed z-50 p-3 rounded-lg bg-popover text-popover-foreground border shadow-xl text-xs space-y-1.5 max-w-xs pointer-events-none transition-opacity"
           style={{
-            left: `${hoveredBlock.x}px`,
+            left: `${Math.max(160, Math.min((typeof window !== "undefined" ? window.innerWidth : 1000) - 160, hoveredBlock.x))}px`,
             top: `${hoveredBlock.y}px`,
             transform: "translateX(-50%)",
           }}

@@ -1,6 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 
+function toSqlDatetime(date: Date): string {
+  const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+  const y = date.getFullYear();
+  const m = pad(date.getMonth() + 1);
+  const d = pad(date.getDate());
+  const hh = pad(date.getHours());
+  const mm = pad(date.getMinutes());
+  const ss = pad(date.getSeconds());
+  return `${y}-${m}-${d} ${hh}:${mm}:${ss}`;
+}
+
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
@@ -152,7 +163,7 @@ export async function POST(request: NextRequest) {
         if (nextFree.getTime() > Date.now()) {
           validStart.setMinutes(validStart.getMinutes() + 5);
         }
-        startStr = validStart.toISOString().slice(0, 19).replace("T", " ");
+        startStr = toSqlDatetime(validStart);
       }
 
       await query(
@@ -204,7 +215,7 @@ export async function POST(request: NextRequest) {
         if (nextFree.getTime() > Date.now()) {
           validStart.setMinutes(validStart.getMinutes() + 5);
         }
-        const startStr = validStart.toISOString().slice(0, 19).replace("T", " ");
+        const startStr = toSqlDatetime(validStart);
 
         await query(
           `CALL sp_allot_schedule_block(?, ?, ?, ?, 'auto', @bid, @pend)`,
@@ -276,8 +287,8 @@ export async function POST(request: NextRequest) {
         if (isNaN(startDt.getTime())) startDt = new Date();
 
         const endDt = new Date(startDt.getTime() + totalMinutes * 60 * 1000);
-        const startSql = startDt.toISOString().slice(0, 19).replace('T', ' ');
-        const endSql = endDt.toISOString().slice(0, 19).replace('T', ' ');
+        const startSql = toSqlDatetime(startDt);
+        const endSql = toSqlDatetime(endDt);
 
         if (push) {
           for (const facId of targetFacilityIds) {
@@ -298,9 +309,9 @@ export async function POST(request: NextRequest) {
                  SET planned_start = ?, planned_end = ?, base_end = ? 
                  WHERE id = ?`,
                 [
-                  newStart.toISOString().slice(0, 19).replace('T', ' '),
-                  newEnd.toISOString().slice(0, 19).replace('T', ' '),
-                  newEnd.toISOString().slice(0, 19).replace('T', ' '),
+                  toSqlDatetime(newStart),
+                  toSqlDatetime(newEnd),
+                  toSqlDatetime(newEnd),
                   ob.id
                 ]
               );
