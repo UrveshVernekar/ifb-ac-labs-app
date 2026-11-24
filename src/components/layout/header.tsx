@@ -59,7 +59,7 @@ export function Header({ onToggleSidebar }: HeaderProps) {
     .join("") || "U";
 
   return (
-    <header className="shrink-0 flex h-14 items-center justify-between gap-4 border-b bg-card/95 backdrop-blur-md px-4 sm:px-6 z-30">
+    <header className="shrink-0 flex h-14 items-center justify-between gap-4 border-b bg-card/95 backdrop-blur-sm px-4 sm:px-6 z-30">
       {/* Left: Mobile Toggle & Brand / Lab Switcher */}
       <div className="flex items-center gap-3">
         <Button

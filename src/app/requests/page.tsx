@@ -10,6 +10,7 @@ import { DataTable } from "@/components/common/data-table/data-table";
 import { ColumnConfig, TestRequest, RequestState } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Plus, Eye } from "lucide-react";
+import { RequestDrawer } from "@/components/approvals/approval-drawer";
 
 export default function RequestsPage() {
   const router = useRouter();
@@ -17,6 +18,9 @@ export default function RequestsPage() {
   const [requests, setRequests] = useState<TestRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedState, setSelectedState] = useState<string>("ALL");
+
+  // Drawer Slide-over State
+  const [selectedDrawerRequest, setSelectedDrawerRequest] = useState<TestRequest | null>(null);
 
   const fetchRequests = async () => {
     setLoading(true);
@@ -80,13 +84,16 @@ export default function RequestsPage() {
       sortable: true,
       hideable: false,
       render: (row) => (
-        <Link
-          href={`/requests/${row.id}`}
-          className="font-semibold text-primary hover:underline tracking-tight"
-          onClick={(e) => e.stopPropagation()}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setSelectedDrawerRequest(row);
+          }}
+          className="font-semibold text-primary hover:underline tracking-tight text-left cursor-pointer"
         >
           {row.request_no}
-        </Link>
+        </button>
       ),
     },
     {
@@ -214,7 +221,18 @@ export default function RequestsPage() {
         searchPlaceholder="Search by request no, model, requestor..."
         isLoading={loading}
         emptyText="No test requisitions found in this view."
-        onRowClick={(row) => router.push(`/requests/${row.id}`)}
+        onRowClick={(row) => setSelectedDrawerRequest(row)}
+      />
+
+      {/* Slide-over Requisition Details Drawer */}
+      <RequestDrawer
+        request={selectedDrawerRequest}
+        isOpen={Boolean(selectedDrawerRequest)}
+        onClose={() => setSelectedDrawerRequest(null)}
+        onSuccess={() => {
+          setSelectedDrawerRequest(null);
+          fetchRequests();
+        }}
       />
     </div>
   );

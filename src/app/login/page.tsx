@@ -113,7 +113,7 @@ function LoginForm() {
   return (
     <div className="min-h-screen w-full flex flex-col justify-between bg-background text-foreground antialiased selection:bg-primary/20 selection:text-primary">
       {/* Top Bar with Brand & Theme Toggle */}
-      <header className="flex h-14 items-center justify-between px-6 border-b bg-card/60 backdrop-blur-md">
+      <header className="flex h-14 items-center justify-between px-6 border-b bg-card/60 backdrop-blur-sm">
         <div className="flex items-center gap-2.5 font-bold tracking-tight text-lg">
           <div className="relative w-20 h-6">
             <Image

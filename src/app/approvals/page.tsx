@@ -13,6 +13,7 @@ import { ColumnConfig } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Check, Undo2, X, Clock, ShieldCheck } from "lucide-react";
+import { ApprovalDrawer } from "@/components/approvals/approval-drawer";
 
 export default function ApprovalsPage() {
   const router = useRouter();
@@ -21,6 +22,9 @@ export default function ApprovalsPage() {
 
   const [approvals, setApprovals] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Drawer Slide-over State
+  const [drawerApproval, setDrawerApproval] = useState<any | null>(null);
 
   // Modal Action State
   const [selectedApproval, setSelectedApproval] = useState<any | null>(null);
@@ -106,13 +110,16 @@ export default function ApprovalsPage() {
       header: "Request No.",
       sortable: true,
       render: (row) => (
-        <Link
-          href={`/requests/${row.request_id}`}
-          className="font-semibold text-primary hover:underline tracking-tight"
-          onClick={(e) => e.stopPropagation()}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setDrawerApproval(row);
+          }}
+          className="font-semibold text-primary hover:underline tracking-tight text-left cursor-pointer"
         >
           {row.request_no}
-        </Link>
+        </button>
       ),
       exportValue: (row) => row.request_no,
     },
@@ -176,7 +183,7 @@ export default function ApprovalsPage() {
         searchPlaceholder="Search approvals by request no, model, requestor..."
         isLoading={loading}
         emptyText="No pending approvals in your inbox. You are completely caught up!"
-        onRowClick={(row) => router.push(`/requests/${row.request_id}`)}
+        onRowClick={(row) => setDrawerApproval(row)}
         actionRenderer={(row) => (
           <div
             className="flex items-center gap-1.5 justify-end"
@@ -268,6 +275,17 @@ export default function ApprovalsPage() {
           </div>
         </AppDialog>
       )}
+
+      {/* Slide-over Approval Details Drawer */}
+      <ApprovalDrawer
+        approval={drawerApproval}
+        isOpen={Boolean(drawerApproval)}
+        onClose={() => setDrawerApproval(null)}
+        onSuccess={() => {
+          setDrawerApproval(null);
+          fetchApprovals();
+        }}
+      />
     </div>
   );
 }
