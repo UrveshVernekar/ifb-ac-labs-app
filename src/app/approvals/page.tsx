@@ -13,6 +13,7 @@ import { ColumnConfig } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Check, Undo2, X, Clock, ShieldCheck } from "lucide-react";
+import { ApprovalDrawer } from "@/components/approvals/approval-drawer";
 
 export default function ApprovalsPage() {
   const router = useRouter();
@@ -21,6 +22,9 @@ export default function ApprovalsPage() {
 
   const [approvals, setApprovals] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Drawer Slide-over State
+  const [drawerApproval, setDrawerApproval] = useState<any | null>(null);
 
   // Modal Action State
   const [selectedApproval, setSelectedApproval] = useState<any | null>(null);
@@ -268,6 +272,17 @@ export default function ApprovalsPage() {
           </div>
         </AppDialog>
       )}
+
+      {/* Slide-over Approval Details Drawer */}
+      <ApprovalDrawer
+        approval={drawerApproval}
+        isOpen={Boolean(drawerApproval)}
+        onClose={() => setDrawerApproval(null)}
+        onSuccess={() => {
+          setDrawerApproval(null);
+          fetchApprovals();
+        }}
+      />
     </div>
   );
 }

@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/common/layout/page-header";
 import { StatusBadge } from "@/components/common/layout/status-badge";
 import { AppDialog, ConfirmDialog } from "@/components/common/dialog/app-dialog";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RequestDetail } from "@/types";
 import {
@@ -31,6 +32,7 @@ import {
   AlertOctagon,
   Check,
   X,
+  Undo2,
 } from "lucide-react";
 
 const WORKFLOW_STEPS = [
@@ -76,6 +78,11 @@ export default function RequestDetailClient({ id }: { id: string }) {
   const [decisionComment, setDecisionComment] = useState("");
   const [isActionSubmitting, setIsActionSubmitting] = useState(false);
 
+  // Stage-Gate Approval state
+  const [approvalActionType, setApprovalActionType] = useState<"approve" | "return" | "reject" | null>(null);
+  const [approvalComment, setApprovalComment] = useState("");
+  const [isApprovalSubmitting, setIsApprovalSubmitting] = useState(false);
+
   const fetchRequest = async () => {
     try {
       setIsLoading(true);
@@ -98,6 +105,63 @@ export default function RequestDetailClient({ id }: { id: string }) {
   const currentStep = requestData ? STATE_STEP_MAP[requestData.state] ?? 0 : 0;
   const isIncharge = effectiveRole === "INC" || effectiveRole === "SUPER_ADMIN";
   const isHod = effectiveRole === "HOD" || effectiveRole === "SUPER_ADMIN";
+
+  const pendingApproval = requestData?.approvals?.find(
+    (a: any) => a.decision === "pending"
+  );
+  const canApprove =
+    Boolean(pendingApproval) &&
+    (effectiveRole === "SUPER_ADMIN" || effectiveRole === pendingApproval?.role_code);
+
+  const handleApprovalSubmit = async () => {
+    if (!pendingApproval || !approvalActionType) return;
+    if ((approvalActionType === "return" || approvalActionType === "reject") && !approvalComment.trim()) {
+      notify("WARNING", "Remarks Required", "Please enter a justification comment to proceed.");
+      return;
+    }
+
+    setIsApprovalSubmitting(true);
+    try {
+      const res = await fetch("/api/approvals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          approval_id: pendingApproval.id,
+          approver_id: user?.id || 1,
+          decision:
+            approvalActionType === "approve"
+              ? "approved"
+              : approvalActionType === "return"
+              ? "returned"
+              : "rejected",
+          comment: approvalComment.trim(),
+        }),
+      });
+
+      if (!res.ok) {
+        const errJson = await res.json();
+        throw new Error(errJson.error || "Failed to submit approval evaluation");
+      }
+
+      notify(
+        approvalActionType === "approve" ? "SUCCESS" : approvalActionType === "return" ? "WARNING" : "ERROR",
+        approvalActionType === "approve"
+          ? "Approved Successfully"
+          : approvalActionType === "return"
+          ? "Request Returned"
+          : "Request Rejected",
+        `Evaluation recorded for ${requestData?.request_no}.`
+      );
+
+      setApprovalActionType(null);
+      setApprovalComment("");
+      await fetchRequest();
+    } catch (err: any) {
+      notify("ERROR", "Evaluation Failed", err.message || "An unexpected error occurred");
+    } finally {
+      setIsApprovalSubmitting(false);
+    }
+  };
 
   // Handle Incharge Receive Sample
   const handleReceiveSample = async () => {
@@ -237,6 +301,37 @@ export default function RequestDetailClient({ id }: { id: string }) {
 
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2">
+          {canApprove && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1 text-xs text-rose-600 border-rose-300 dark:border-rose-800 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                onClick={() => setApprovalActionType("reject")}
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>Reject</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1 text-xs text-amber-600 border-amber-300 dark:border-amber-800 hover:bg-amber-50 dark:hover:bg-amber-950/40"
+                onClick={() => setApprovalActionType("return")}
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+                <span>Return</span>
+              </Button>
+              <Button
+                size="sm"
+                className="gap-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-xs"
+                onClick={() => setApprovalActionType("approve")}
+              >
+                <Check className="h-3.5 w-3.5" />
+                <span>Approve</span>
+              </Button>
+            </>
+          )}
+
           {isIncharge && requestData.state === "APPROVED" && (
             <Button
               size="sm"
@@ -282,6 +377,53 @@ export default function RequestDetailClient({ id }: { id: string }) {
           </Button>
         </div>
       </div>
+
+      {/* Pending Stage-Gate Review Action Banner */}
+      {canApprove && pendingApproval && (
+        <div className="bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200/90 dark:border-amber-800/60 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xs">
+          <div className="flex items-start gap-3">
+            <div className="h-9 w-9 rounded-full bg-amber-100 dark:bg-amber-900/50 flex items-center justify-center shrink-0 text-amber-700 dark:text-amber-300 mt-0.5">
+              <ShieldAlert className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-xs font-bold text-amber-950 dark:text-amber-200 uppercase tracking-wider">
+                Stage-Gate Authorization Required ({pendingApproval.role_code})
+              </h3>
+              <p className="text-xs text-amber-800/90 dark:text-amber-300/80 mt-0.5">
+                This requisition is awaiting your review and authorization. Review the scope, test durations, and samples below, then record your decision directly.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setApprovalActionType("reject")}
+              className="h-8 px-3 text-xs text-rose-600 border-rose-300 dark:border-rose-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 gap-1"
+            >
+              <X className="h-3.5 w-3.5" />
+              <span>Reject</span>
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setApprovalActionType("return")}
+              className="h-8 px-3 text-xs text-amber-700 border-amber-300 dark:border-amber-800 hover:bg-amber-100/60 dark:hover:bg-amber-950/60 gap-1"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+              <span>Return</span>
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => setApprovalActionType("approve")}
+              className="h-8 px-3.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-xs gap-1.5"
+            >
+              <Check className="h-3.5 w-3.5" />
+              <span>Approve Requisition</span>
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Stepper Progress Bar */}
       <div className="bg-card border rounded-lg p-4 overflow-x-auto">
@@ -836,6 +978,52 @@ export default function RequestDetailClient({ id }: { id: string }) {
           </div>
         </div>
       </AppDialog>
+
+      {/* Stage-Gate Approval Confirmation Dialog */}
+      {approvalActionType === "approve" && pendingApproval && (
+        <ConfirmDialog
+          open={Boolean(approvalActionType)}
+          onClose={() => setApprovalActionType(null)}
+          onConfirm={handleApprovalSubmit}
+          title={`Approve Requisition: ${requestData.request_no}`}
+          message={`Are you sure you want to approve this test request for ${requestData.model_name}? It will advance to the next workflow stage.`}
+          confirmText="Confirm Approval"
+          variant="default"
+          isLoading={isApprovalSubmitting}
+        />
+      )}
+
+      {/* Return or Reject Remarks Dialog */}
+      {(approvalActionType === "return" || approvalActionType === "reject") && pendingApproval && (
+        <AppDialog
+          open={Boolean(approvalActionType)}
+          onClose={() => setApprovalActionType(null)}
+          title={`${
+            approvalActionType === "return" ? "Return Request for Revision" : "Reject Requisition"
+          }: ${requestData.request_no}`}
+          description="Provide detailed feedback and mandatory remarks for the engineering requestor."
+          size="md"
+          primaryActionLabel={approvalActionType === "return" ? "Return with Remarks" : "Confirm Rejection"}
+          primaryActionVariant={approvalActionType === "return" ? "default" : "destructive"}
+          isLoading={isApprovalSubmitting}
+          onPrimaryAction={handleApprovalSubmit}
+        >
+          <div className="space-y-3 pt-2">
+            <label className="text-xs font-semibold text-foreground">
+              Reviewer Justification Comments <span className="text-destructive">*</span>
+            </label>
+            <Textarea
+              placeholder={`Enter specific reasons for ${
+                approvalActionType === "return" ? "returning" : "rejecting"
+              } this requisition...`}
+              value={approvalComment}
+              onChange={(e) => setApprovalComment(e.target.value)}
+              className="text-xs min-h-[90px]"
+              autoFocus
+            />
+          </div>
+        </AppDialog>
+      )}
     </div>
   );
 }
