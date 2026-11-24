@@ -32,7 +32,7 @@ export function CalendarLegend() {
           className="inline-block w-4 h-2.5 rounded-xs shrink-0"
           style={{ background: "#16a34a", border: "1.5px solid #15803d" }}
         />
-        <span className="font-medium text-foreground">Completed (? awaiting decision · ✓ OK · ✕ NG)</span>
+        <span className="font-medium text-foreground">Completed (Awaiting Decision · ✓ OK · ✕ NG)</span>
       </span>
 
       {/* Delayed */}
@@ -63,7 +63,7 @@ export function CalendarLegend() {
           className="inline-block w-4 h-2.5 rounded-xs shrink-0"
           style={{ background: "#fb923c", border: "1.5px solid #c2410c" }}
         />
-        <span className="font-medium text-foreground">Rescheduled (special request)</span>
+        <span className="font-medium text-foreground">Rescheduled (Special Request)</span>
       </span>
 
       {/* Locked */}
@@ -76,7 +76,7 @@ export function CalendarLegend() {
             border: "1.5px solid #64748b",
           }}
         />
-        <span className="font-medium text-foreground">Locked (maintenance / shutdown)</span>
+        <span className="font-medium text-foreground">Locked (Maintenance / Shutdown)</span>
       </span>
 
       {/* Conflict */}
