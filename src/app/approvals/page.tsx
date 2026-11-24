@@ -110,16 +110,13 @@ export default function ApprovalsPage() {
       header: "Request No.",
       sortable: true,
       render: (row) => (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setDrawerApproval(row);
-          }}
-          className="font-semibold text-primary hover:underline tracking-tight text-left cursor-pointer"
+        <Link
+          href={`/requests/${row.request_id}`}
+          className="font-semibold text-primary hover:underline tracking-tight"
+          onClick={(e) => e.stopPropagation()}
         >
           {row.request_no}
-        </button>
+        </Link>
       ),
       exportValue: (row) => row.request_no,
     },
@@ -183,7 +180,7 @@ export default function ApprovalsPage() {
         searchPlaceholder="Search approvals by request no, model, requestor..."
         isLoading={loading}
         emptyText="No pending approvals in your inbox. You are completely caught up!"
-        onRowClick={(row) => setDrawerApproval(row)}
+        onRowClick={(row) => router.push(`/requests/${row.request_id}`)}
         actionRenderer={(row) => (
           <div
             className="flex items-center gap-1.5 justify-end"

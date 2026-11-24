@@ -168,7 +168,7 @@ export function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse }: Side
 
       {/* Sidebar Container */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex flex-col border-r border-slate-200/90 dark:border-border bg-slate-50/90 dark:bg-card/95 backdrop-blur-sm transition-all duration-300 h-full shrink-0 shadow-[1px_0_5px_rgba(0,0,0,0.02)] lg:static lg:z-0 ${isCollapsed ? "w-16" : "w-64"
+        className={`fixed inset-y-0 left-0 z-50 flex flex-col border-r border-slate-200/90 dark:border-border bg-slate-50/90 dark:bg-card/95 backdrop-blur-md transition-all duration-300 h-full shrink-0 shadow-[1px_0_5px_rgba(0,0,0,0.02)] lg:static lg:z-0 ${isCollapsed ? "w-16" : "w-64"
           } ${isOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
       >
         {/* Sidebar Header / Brand */}
@@ -259,8 +259,8 @@ export function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse }: Side
                 {/* Section Items */}
                 <div
                   className={`space-y-0.5 overflow-hidden transition-all duration-200 ease-in-out ${!isCollapsed && !isExpanded
-                    ? "max-h-0 opacity-0 pointer-events-none"
-                    : "max-h-96 opacity-100"
+                      ? "max-h-0 opacity-0 pointer-events-none"
+                      : "max-h-96 opacity-100"
                     }`}
                 >
                   {visibleItems.map((item) => {
@@ -281,15 +281,15 @@ export function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse }: Side
                         href={item.href}
                         onClick={onClose}
                         className={`group relative flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all ${isActive
-                          ? "bg-red-50/90 text-red-950 font-semibold border-l-[3px] border-red-600 shadow-2xs dark:bg-red-950/40 dark:text-red-200 dark:border-red-500"
-                          : "text-slate-600 hover:text-slate-900 hover:bg-slate-200/50 dark:text-muted-foreground dark:hover:text-foreground dark:hover:bg-muted/60"
+                            ? "bg-red-50/90 text-red-950 font-semibold border-l-[3px] border-red-600 shadow-2xs dark:bg-red-950/40 dark:text-red-200 dark:border-red-500"
+                            : "text-slate-600 hover:text-slate-900 hover:bg-slate-200/50 dark:text-muted-foreground dark:hover:text-foreground dark:hover:bg-muted/60"
                           } ${isCollapsed ? "justify-center px-2 py-2.5" : ""}`}
                         title={isCollapsed ? item.label : undefined}
                       >
                         <Icon
                           className={`h-4 w-4 shrink-0 transition-colors ${isActive
-                            ? "text-red-600 dark:text-red-400"
-                            : "text-slate-500 group-hover:text-slate-900 dark:text-muted-foreground dark:group-hover:text-foreground"
+                              ? "text-red-600 dark:text-red-400"
+                              : "text-slate-500 group-hover:text-slate-900 dark:text-muted-foreground dark:group-hover:text-foreground"
                             }`}
                         />
 
