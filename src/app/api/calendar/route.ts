@@ -97,14 +97,295 @@ export async function GET(request: NextRequest) {
       LIMIT 20
     `, [labId]);
 
+    // 6. Technicians
+    const technicians = await query(`
+      SELECT u.id, u.full_name as name, u.email, rm.role_code
+      FROM user_master u
+      JOIN lab_user_role lur ON u.id = lur.user_id
+      JOIN role_master rm ON lur.role_id = rm.id
+      WHERE rm.role_code = 'TECH' AND u.active = 1
+      ORDER BY u.id ASC
+    `);
+
     return NextResponse.json({
       blocks,
       facilities,
       settings,
       unscheduled,
-      delays
+      delays,
+      technicians,
     });
   } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json();
+    const { action, item_id, request_id, facility_id, planned_start, technician_id = 8, block_id } = body;
+
+    if (action === "allot_item") {
+      if (!item_id) {
+        return NextResponse.json({ error: "item_id is required" }, { status: 400 });
+      }
+
+      // 1. Determine facility if not provided
+      let targetFacilityId = facility_id;
+      if (!targetFacilityId) {
+        const caps: any[] = await query(
+          `SELECT fc.facility_id FROM test_request_item tri JOIN facility_capability fc ON tri.test_id = fc.test_id WHERE tri.id = ? ORDER BY fc.facility_id ASC LIMIT 1`,
+          [item_id]
+        );
+        targetFacilityId = caps?.[0]?.facility_id || 1;
+      }
+
+      // 2. Determine planned_start: next free slot on facility >= NOW()
+      let startStr = planned_start;
+      if (!startStr) {
+        const freeRow: any[] = await query(
+          `SELECT COALESCE(MAX(planned_end), NOW()) as next_free FROM schedule_block WHERE facility_id = ? AND active = 1 AND status NOT IN ('completed', 'cancelled') AND planned_end > NOW()`,
+          [targetFacilityId]
+        );
+        const nextFree = freeRow?.[0]?.next_free ? new Date(freeRow[0].next_free) : new Date();
+        const validStart = nextFree.getTime() > Date.now() ? nextFree : new Date();
+        if (nextFree.getTime() > Date.now()) {
+          validStart.setMinutes(validStart.getMinutes() + 5);
+        }
+        startStr = validStart.toISOString().slice(0, 19).replace("T", " ");
+      }
+
+      await query(
+        `CALL sp_allot_schedule_block(?, ?, ?, ?, 'auto', @bid, @pend)`,
+        [item_id, targetFacilityId, startStr, technician_id]
+      );
+
+      const outRows: any[] = await query(`SELECT @bid as block_id, @pend as planned_end`);
+
+      return NextResponse.json({
+        success: true,
+        message: "Test allotted successfully",
+        block_id: outRows?.[0]?.block_id,
+        planned_end: outRows?.[0]?.planned_end,
+      });
+    }
+
+    if (action === "allot_all") {
+      if (!request_id) {
+        return NextResponse.json({ error: "request_id is required" }, { status: 400 });
+      }
+
+      // Fetch all unscheduled items for request
+      const items: any[] = await query(
+        `SELECT tri.id as item_id, tri.test_id, (tm.run_minutes + tm.install_minutes + tm.condition_minutes + tm.buffer_minutes) as dur FROM test_request_item tri JOIN test_master tm ON tri.test_id = tm.id WHERE tri.request_id = ? AND tri.status = 'unscheduled' AND tri.active = 1 ORDER BY tri.id ASC`,
+        [request_id]
+      );
+
+      if (!items || items.length === 0) {
+        return NextResponse.json({ error: "No unscheduled items found for this requisition" }, { status: 400 });
+      }
+
+      const allotted: any[] = [];
+      for (const it of items) {
+        // Find best capable facility
+        const caps: any[] = await query(
+          `SELECT fc.facility_id FROM facility_capability fc WHERE fc.test_id = ? ORDER BY fc.facility_id ASC`,
+          [it.test_id]
+        );
+        const facId = caps?.[0]?.facility_id || 1;
+
+        // Find next free slot on that facility
+        const freeRow: any[] = await query(
+          `SELECT COALESCE(MAX(planned_end), NOW()) as next_free FROM schedule_block WHERE facility_id = ? AND active = 1 AND status NOT IN ('completed', 'cancelled') AND planned_end > NOW()`,
+          [facId]
+        );
+        const nextFree = freeRow?.[0]?.next_free ? new Date(freeRow[0].next_free) : new Date();
+        const validStart = nextFree.getTime() > Date.now() ? nextFree : new Date();
+        if (nextFree.getTime() > Date.now()) {
+          validStart.setMinutes(validStart.getMinutes() + 5);
+        }
+        const startStr = validStart.toISOString().slice(0, 19).replace("T", " ");
+
+        await query(
+          `CALL sp_allot_schedule_block(?, ?, ?, ?, 'auto', @bid, @pend)`,
+          [it.item_id, facId, startStr, technician_id]
+        );
+        const out: any[] = await query(`SELECT @bid as block_id, @pend as planned_end`);
+        allotted.push({ item_id: it.item_id, block_id: out?.[0]?.block_id, planned_end: out?.[0]?.planned_end });
+      }
+
+      return NextResponse.json({
+        success: true,
+        message: `Successfully allotted ${allotted.length} test(s) to laboratory chambers.`,
+        allotted,
+      });
+    }
+
+    if (action === "allot_custom") {
+      const { items: allotItems, push = false, request_id } = body;
+      if (!allotItems || !Array.isArray(allotItems) || allotItems.length === 0) {
+        return NextResponse.json({ error: "No items specified for allotment" }, { status: 400 });
+      }
+
+      const createdBlocks: any[] = [];
+      const affectedRequestIds = new Set<number>();
+      if (request_id) affectedRequestIds.add(Number(request_id));
+
+      for (const it of allotItems) {
+        const { item_id, facility_code, technician_id = 8, scheduling_mode = 'auto', extra } = it;
+
+        const itemRows: any[] = await query(
+          `SELECT tri.id, tri.request_id, tm.test_name, tm.run_minutes, tm.install_minutes, tm.condition_minutes, tm.buffer_minutes, tr.lab_id
+           FROM test_request_item tri
+           JOIN test_master tm ON tri.test_id = tm.id
+           JOIN test_request tr ON tri.request_id = tr.id
+           WHERE tri.id = ? AND tri.active = 1`,
+          [item_id]
+        );
+        if (!itemRows.length) continue;
+        const item = itemRows[0];
+        affectedRequestIds.add(item.request_id);
+
+        let totalMinutes = (item.run_minutes || 0) + (item.install_minutes || 0) + (item.condition_minutes || 0) + (item.buffer_minutes || 0);
+        if (extra) {
+          totalMinutes = (Number(extra.test) || 0) + (Number(extra.install) || 0) + (Number(extra.conditioning) || 0) + (Number(extra.buffer) || 0) + (Number(extra.other) || 0);
+        }
+        if (totalMinutes < 30) totalMinutes = 30;
+
+        let targetFacilityIds: number[] = [];
+        if (facility_code === 'K') {
+          targetFacilityIds = [1];
+        } else if (facility_code === 'H1') {
+          targetFacilityIds = [2];
+        } else if (facility_code === 'H2') {
+          targetFacilityIds = [3];
+        } else if (facility_code === 'P') {
+          targetFacilityIds = [2, 3];
+        } else if (it.facility_id) {
+          targetFacilityIds = [Number(it.facility_id)];
+        } else {
+          targetFacilityIds = [1];
+        }
+
+        let startDt: Date;
+        if (it.planned_start) {
+          startDt = new Date(it.planned_start);
+        } else {
+          startDt = new Date();
+        }
+        if (isNaN(startDt.getTime())) startDt = new Date();
+
+        const endDt = new Date(startDt.getTime() + totalMinutes * 60 * 1000);
+        const startSql = startDt.toISOString().slice(0, 19).replace('T', ' ');
+        const endSql = endDt.toISOString().slice(0, 19).replace('T', ' ');
+
+        if (push) {
+          for (const facId of targetFacilityIds) {
+            const overlapBlocks: any[] = await query(
+              `SELECT id, planned_start, planned_end 
+               FROM schedule_block 
+               WHERE facility_id = ? AND active = 1 AND status IN ('planned', 'delayed')
+                 AND planned_start < ? AND planned_end > ?
+               ORDER BY planned_start ASC`,
+              [facId, endSql, startSql]
+            );
+            for (const ob of overlapBlocks) {
+              const durMs = new Date(ob.planned_end).getTime() - new Date(ob.planned_start).getTime();
+              const newStart = new Date(endDt.getTime() + 10 * 60 * 1000);
+              const newEnd = new Date(newStart.getTime() + durMs);
+              await query(
+                `UPDATE schedule_block 
+                 SET planned_start = ?, planned_end = ?, base_end = ? 
+                 WHERE id = ?`,
+                [
+                  newStart.toISOString().slice(0, 19).replace('T', ' '),
+                  newEnd.toISOString().slice(0, 19).replace('T', ' '),
+                  newEnd.toISOString().slice(0, 19).replace('T', ' '),
+                  ob.id
+                ]
+              );
+            }
+          }
+        }
+
+        for (const facId of targetFacilityIds) {
+          const titleSuffix = facility_code === 'P' ? ' (Parallel)' : '';
+          const res: any = await query(
+            `INSERT INTO schedule_block (
+              lab_id, facility_id, block_kind, request_item_id, title,
+              planned_start, planned_end, base_end, status, technician_id, scheduling_mode, created_by, created_at
+            ) VALUES (?, ?, 'test', ?, ?, ?, ?, ?, 'planned', ?, ?, ?, NOW())`,
+            [
+              item.lab_id || 1,
+              facId,
+              item_id,
+              `${item.test_name}${titleSuffix}`,
+              startSql,
+              endSql,
+              endSql,
+              technician_id,
+              scheduling_mode,
+              technician_id
+            ]
+          );
+          createdBlocks.push({ block_id: res.insertId, facility_id: facId, start: startSql, end: endSql });
+        }
+
+        await query(
+          `UPDATE test_request_item 
+           SET status = 'scheduled', assigned_tech_id = ?, updated_by = ?, updated_at = NOW() 
+           WHERE id = ?`,
+          [technician_id, technician_id, item_id]
+        );
+      }
+
+      for (const reqId of affectedRequestIds) {
+        await query(
+          `UPDATE test_request 
+           SET state = 'SCHEDULED', updated_at = NOW() 
+           WHERE id = ? AND state = 'RECEIVED'`,
+          [reqId]
+        );
+      }
+
+      return NextResponse.json({
+        success: true,
+        message: `Successfully allotted ${allotItems.length} test(s) to master schedule.`,
+        blocks: createdBlocks,
+      });
+    }
+
+    if (action === "delete_block" || action === "cancel_block") {
+      if (!block_id) {
+        return NextResponse.json({ error: "block_id is required" }, { status: 400 });
+      }
+
+      const blockRows: any[] = await query(`SELECT request_item_id FROM schedule_block WHERE id = ?`, [block_id]);
+      const itemId = blockRows?.[0]?.request_item_id;
+
+      await query(`UPDATE schedule_block SET status = 'cancelled', active = 0 WHERE id = ?`, [block_id]);
+
+      if (itemId) {
+        await query(`UPDATE test_request_item SET status = 'unscheduled' WHERE id = ?`, [itemId]);
+        const reqRows: any[] = await query(`SELECT request_id FROM test_request_item WHERE id = ?`, [itemId]);
+        if (reqRows?.[0]?.request_id) {
+          const reqId = reqRows[0].request_id;
+          const schedCount: any[] = await query(
+            `SELECT COUNT(*) as c FROM test_request_item WHERE request_id = ? AND status != 'unscheduled' AND active = 1`,
+            [reqId]
+          );
+          if (schedCount?.[0]?.c === 0) {
+            await query(`UPDATE test_request SET state = 'RECEIVED' WHERE id = ? AND state = 'SCHEDULED'`, [reqId]);
+          }
+        }
+      }
+
+      return NextResponse.json({ success: true, message: "Schedule block removed and reverted to unscheduled." });
+    }
+
+    return NextResponse.json({ error: `Unknown action: ${action}` }, { status: 400 });
+  } catch (error: any) {
+    console.error("Calendar action failed:", error);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }

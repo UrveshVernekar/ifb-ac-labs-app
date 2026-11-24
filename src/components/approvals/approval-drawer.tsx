@@ -8,7 +8,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useNotification } from "@/hooks/use-notification";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { ConfirmDialog } from "@/components/common/dialog/app-dialog";
+import { AppDialog, ConfirmDialog } from "@/components/common/dialog/app-dialog";
 import {
   X,
   ArrowRight,
@@ -63,7 +63,7 @@ export function ApprovalDrawer({
   const [loading, setLoading] = useState(false);
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [showConfirmApprove, setShowConfirmApprove] = useState(false);
+  const [actionType, setActionType] = useState<"approve" | "return" | "reject" | null>(null);
 
   // Compute effective request ID
   const effectiveRequestId =
@@ -130,13 +130,13 @@ export function ApprovalDrawer({
   // Handle ESC key to close
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isOpen && !submitting && !showConfirmApprove) {
+      if (e.key === "Escape" && isOpen && !submitting && !actionType) {
         onClose();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, submitting, showConfirmApprove, onClose]);
+  }, [isOpen, submitting, actionType, onClose]);
 
   // Compute total duration of tests
   const totalLabMinutes = useMemo(() => {
@@ -206,7 +206,8 @@ export function ApprovalDrawer({
         message: `Evaluation recorded for ${requestNo}.`,
       });
 
-      setShowConfirmApprove(false);
+      setActionType(null);
+      setComment("");
       onClose();
       onSuccess?.();
     } catch (err: any) {
@@ -546,8 +547,8 @@ export function ApprovalDrawer({
                   variant="outline"
                   size="sm"
                   disabled={submitting}
-                  onClick={() => handleDecision("rejected")}
-                  className="h-8 px-3 text-xs text-rose-600 border-rose-300 dark:border-rose-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 gap-1"
+                  onClick={() => setActionType("reject")}
+                  className="h-8 px-3 text-xs text-rose-600 border-rose-300 dark:border-rose-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 gap-1 cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5" />
                   <span>Reject</span>
@@ -558,8 +559,8 @@ export function ApprovalDrawer({
                   variant="outline"
                   size="sm"
                   disabled={submitting}
-                  onClick={() => handleDecision("returned")}
-                  className="h-8 px-3 text-xs text-amber-700 border-amber-300 dark:border-amber-800 hover:bg-amber-100/60 dark:hover:bg-amber-950/60 gap-1"
+                  onClick={() => setActionType("return")}
+                  className="h-8 px-3 text-xs text-amber-700 border-amber-300 dark:border-amber-800 hover:bg-amber-100/60 dark:hover:bg-amber-950/60 gap-1 cursor-pointer"
                 >
                   <Undo2 className="h-3.5 w-3.5" />
                   <span>Return to Requestor</span>
@@ -570,8 +571,8 @@ export function ApprovalDrawer({
                 type="button"
                 size="sm"
                 disabled={submitting}
-                onClick={() => setShowConfirmApprove(true)}
-                className="h-8 px-4 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 shadow-xs"
+                onClick={() => setActionType("approve")}
+                className="h-8 px-4 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 shadow-xs cursor-pointer"
               >
                 <Check className="h-3.5 w-3.5" />
                 <span>Approve Requisition</span>
@@ -584,7 +585,7 @@ export function ApprovalDrawer({
                 variant="outline"
                 size="sm"
                 onClick={onClose}
-                className="text-xs h-8"
+                className="text-xs h-8 cursor-pointer"
               >
                 Close
               </Button>
@@ -593,7 +594,7 @@ export function ApprovalDrawer({
                 <Button
                   type="button"
                   size="sm"
-                  className="text-xs h-8 gap-1.5 font-medium"
+                  className="text-xs h-8 gap-1.5 font-medium cursor-pointer"
                 >
                   <span>Open Full Requisition</span>
                   <ExternalLink className="h-3.5 w-3.5" />
@@ -606,16 +607,50 @@ export function ApprovalDrawer({
 
       {/* Confirmation Dialog for Direct Approval */}
       <ConfirmDialog
-        open={showConfirmApprove}
-        onOpenChange={setShowConfirmApprove}
+        open={actionType === "approve"}
+        onOpenChange={(open) => !open && setActionType(null)}
+        onClose={() => setActionType(null)}
         title={`Approve Requisition: ${requestNo}`}
-        message={`Are you sure you want to approve this test request for ${details?.model_name || approval?.model_name
-          }? It will advance to the next workflow stage.`}
-        confirmLabel="Confirm Approval"
+        message={`Are you sure you want to approve this test request for ${
+          details?.model_name || approval?.model_name
+        }? It will advance to the next workflow stage.`}
+        confirmText="Confirm Approval"
         variant="default"
         isLoading={submitting}
         onConfirm={() => handleDecision("approved")}
       />
+
+      {/* Justification Dialog for Return or Reject */}
+      {(actionType === "return" || actionType === "reject") && (
+        <AppDialog
+          open={Boolean(actionType)}
+          onClose={() => setActionType(null)}
+          title={`${
+            actionType === "return" ? "Return Request for Revision" : "Reject Requisition"
+          }: ${requestNo}`}
+          description="Provide detailed feedback and mandatory remarks for the engineering requestor."
+          size="md"
+          primaryActionLabel={actionType === "return" ? "Return with Remarks" : "Confirm Rejection"}
+          primaryActionVariant={actionType === "return" ? "default" : "destructive"}
+          isLoading={submitting}
+          onPrimaryAction={() => handleDecision(actionType === "return" ? "returned" : "rejected")}
+        >
+          <div className="space-y-3 pt-2">
+            <label className="text-xs font-semibold text-foreground">
+              Reviewer Justification Comments <span className="text-destructive">*</span>
+            </label>
+            <Textarea
+              placeholder={`Enter specific reasons for ${
+                actionType === "return" ? "returning" : "rejecting"
+              } this requisition...`}
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              className="text-xs min-h-[90px]"
+              autoFocus
+            />
+          </div>
+        </AppDialog>
+      )}
     </>
   );
 

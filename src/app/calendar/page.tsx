@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from "react";
 import { useAuth } from "@/hooks/use-auth";
+import { useNotification } from "@/hooks/use-notification";
 import { PageHeader } from "@/components/common/layout/page-header";
 import { DataTable } from "@/components/common/data-table/data-table";
 import { TimelineCalendar } from "@/components/calendar/timeline-calendar";
@@ -26,6 +27,7 @@ import {
 
 export default function CalendarPage() {
   const { activeLab, user } = useAuth();
+  const { notify } = useNotification();
   const [blocks, setBlocks] = useState<ScheduleBlock[]>([]);
   const [facilities, setFacilities] = useState<LabFacility[]>([]);
   const [settings, setSettings] = useState<LabSetting | undefined>();
@@ -440,11 +442,57 @@ export default function CalendarPage() {
             <div className="w-full">
               <UnscheduledTray
                 items={unscheduled}
-                onAllotAll={(reqId, items) => {
-                  alert(`Allotting all ${items.length} tests for request ID ${reqId} to earliest free slots on the calendar.`);
+                onAllotAll={async (reqId, items) => {
+                  try {
+                    const res = await fetch("/api/calendar", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        action: "allot_all",
+                        request_id: reqId,
+                        technician_id: user?.id || 8,
+                      }),
+                    });
+                    if (res.ok) {
+                      notify({
+                        type: "SUCCESS",
+                        title: "Allotted to Chambers",
+                        message: `Successfully scheduled all ${items.length} test(s) to the master calendar.`,
+                      });
+                      fetchCalendar();
+                    } else {
+                      const err = await res.json();
+                      notify({ type: "ERROR", title: "Allotment Failed", message: err.error || "Failed to allot tests" });
+                    }
+                  } catch (err: any) {
+                    notify({ type: "ERROR", title: "Error", message: err.message });
+                  }
                 }}
-                onAllotItem={(item) => {
-                  alert(`Placing test "${item.test_name}" (${item.total_duration_minutes}m) on the master calendar.`);
+                onAllotItem={async (item) => {
+                  try {
+                    const res = await fetch("/api/calendar", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        action: "allot_item",
+                        item_id: item.item_id,
+                        technician_id: user?.id || 8,
+                      }),
+                    });
+                    if (res.ok) {
+                      notify({
+                        type: "SUCCESS",
+                        title: "Test Scheduled",
+                        message: `Placed "${item.test_name}" on chamber schedule.`,
+                      });
+                      fetchCalendar();
+                    } else {
+                      const err = await res.json();
+                      notify({ type: "ERROR", title: "Scheduling Failed", message: err.error || "Failed to place test" });
+                    }
+                  } catch (err: any) {
+                    notify({ type: "ERROR", title: "Error", message: err.message });
+                  }
                 }}
               />
             </div>

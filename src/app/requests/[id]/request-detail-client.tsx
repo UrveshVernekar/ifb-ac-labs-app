@@ -33,7 +33,14 @@ import {
   Check,
   X,
   Undo2,
+  CalendarPlus,
+  Play,
+  Plus,
+  Edit3,
 } from "lucide-react";
+import { AllotTestsDialog } from "@/components/requests/allot-tests-dialog";
+import { AddEditTestsDialog } from "@/components/requests/add-edit-tests-dialog";
+import { EditRequestDialog } from "@/components/requests/edit-request-dialog";
 
 const WORKFLOW_STEPS = [
   "Draft",
@@ -78,6 +85,11 @@ export default function RequestDetailClient({ id }: { id: string }) {
   const [decisionComment, setDecisionComment] = useState("");
   const [isActionSubmitting, setIsActionSubmitting] = useState(false);
 
+  // New Dialog states for Add/Edit, Allot, and Edit
+  const [isAllotDialogOpen, setIsAllotDialogOpen] = useState(false);
+  const [isAddTestsDialogOpen, setIsAddTestsDialogOpen] = useState(false);
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
+
   // Stage-Gate Approval state
   const [approvalActionType, setApprovalActionType] = useState<"approve" | "return" | "reject" | null>(null);
   const [approvalComment, setApprovalComment] = useState("");
@@ -105,6 +117,7 @@ export default function RequestDetailClient({ id }: { id: string }) {
   const currentStep = requestData ? STATE_STEP_MAP[requestData.state] ?? 0 : 0;
   const isIncharge = effectiveRole === "INC" || effectiveRole === "SUPER_ADMIN";
   const isHod = effectiveRole === "HOD" || effectiveRole === "SUPER_ADMIN";
+  const unscheduledCount = requestData?.items.filter((item) => item.status === "unscheduled").length || 0;
 
   const pendingApproval = requestData?.approvals?.find(
     (a: any) => a.decision === "pending"
@@ -132,8 +145,8 @@ export default function RequestDetailClient({ id }: { id: string }) {
             approvalActionType === "approve"
               ? "approved"
               : approvalActionType === "return"
-              ? "returned"
-              : "rejected",
+                ? "returned"
+                : "rejected",
           comment: approvalComment.trim(),
         }),
       });
@@ -148,8 +161,8 @@ export default function RequestDetailClient({ id }: { id: string }) {
         approvalActionType === "approve"
           ? "Approved Successfully"
           : approvalActionType === "return"
-          ? "Request Returned"
-          : "Request Rejected",
+            ? "Request Returned"
+            : "Request Rejected",
         `Evaluation recorded for ${requestData?.request_no}.`
       );
 
@@ -280,13 +293,12 @@ export default function RequestDetailClient({ id }: { id: string }) {
             <h1 className="text-lg font-bold font-mono text-foreground">{requestData.request_no}</h1>
             <StatusBadge status={requestData.state} />
             <span
-              className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
-                requestData.criticality === "High"
-                  ? "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300"
-                  : requestData.criticality === "Medium"
+              className={`px-2 py-0.5 rounded text-[11px] font-semibold ${requestData.criticality === "High"
+                ? "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300"
+                : requestData.criticality === "Medium"
                   ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
                   : "bg-muted text-muted-foreground"
-              }`}
+                }`}
             >
               {requestData.criticality} Criticality
             </span>
@@ -335,7 +347,7 @@ export default function RequestDetailClient({ id }: { id: string }) {
           {isIncharge && requestData.state === "APPROVED" && (
             <Button
               size="sm"
-              className="gap-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+              className="gap-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
               onClick={() => setIsReceiveDialogOpen(true)}
             >
               <Inbox className="h-3.5 w-3.5" />
@@ -343,11 +355,50 @@ export default function RequestDetailClient({ id }: { id: string }) {
             </Button>
           )}
 
+          {/* Add / edit tests button (matches Screenshot 1) */}
           {isIncharge && ["RECEIVED", "SCHEDULED", "IN_TESTING"].includes(requestData.state) && (
             <Button
               variant="outline"
               size="sm"
-              className="gap-1.5 text-xs"
+              className="gap-1.5 text-xs border-muted-foreground/30 hover:bg-muted font-medium cursor-pointer"
+              onClick={() => setIsAddTestsDialogOpen(true)}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Add / Edit Tests</span>
+            </Button>
+          )}
+
+          {/* Allot tests (N) 3-step modal button (matches Screenshot 1 & 2) */}
+          {isIncharge &&
+            unscheduledCount > 0 &&
+            ["RECEIVED", "SCHEDULED", "IN_TESTING", "TESTS_DONE"].includes(requestData.state) && (
+              <Button
+                size="sm"
+                className="gap-1.5 text-xs bg-[#0e7490] hover:bg-[#0e7490]/90 text-white font-semibold cursor-pointer shadow-xs"
+                onClick={() => setIsAllotDialogOpen(true)}
+              >
+                <Calendar className="h-3.5 w-3.5" />
+                <span>Allot Tests ({unscheduledCount})</span>
+              </Button>
+            )}
+
+          {["SCHEDULED", "IN_TESTING"].includes(requestData.state) && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5 text-xs text-primary border-primary/30 hover:bg-primary/5 cursor-pointer"
+              onClick={() => router.push("/my-tests")}
+            >
+              <Play className="h-3.5 w-3.5" />
+              <span>Execute in My Tests</span>
+            </Button>
+          )}
+
+          {isIncharge && ["RECEIVED", "SCHEDULED", "IN_TESTING"].includes(requestData.state) && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5 text-xs cursor-pointer"
               onClick={() => router.push("/calendar")}
             >
               <Calendar className="h-3.5 w-3.5" />
@@ -359,21 +410,34 @@ export default function RequestDetailClient({ id }: { id: string }) {
             <Button
               variant="ghost"
               size="sm"
-              className="text-xs text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/50"
+              className="gap-1 text-xs text-muted-foreground hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50"
               onClick={() => setIsForceCloseDialogOpen(true)}
             >
-              Force Close
+              <X className="h-3.5 w-3.5" />
+              <span>Force Close</span>
+            </Button>
+          )}
+
+          {isIncharge && !["CLOSED", "REJECTED"].includes(requestData.state) && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+              onClick={() => setIsEditDialogOpen(true)}
+            >
+              <Edit3 className="h-3.5 w-3.5" />
+              <span>Edit</span>
             </Button>
           )}
 
           <Button
             variant="outline"
             size="sm"
-            className="gap-1.5 text-xs"
+            className="gap-1.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
             onClick={() => window.print()}
           >
             <Printer className="h-3.5 w-3.5" />
-            Hard Copy
+            <span>Hard Copy</span>
           </Button>
         </div>
       </div>
@@ -436,33 +500,30 @@ export default function RequestDetailClient({ id }: { id: string }) {
               <div key={step} className="flex items-center flex-1 last:flex-none">
                 <div className="flex flex-col items-center">
                   <div
-                    className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-bold transition-all ${
-                      isCompleted
-                        ? "bg-emerald-600 text-white"
-                        : isCurrent
+                    className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-bold transition-all ${isCompleted
+                      ? "bg-emerald-600 text-white"
+                      : isCurrent
                         ? "bg-primary text-primary-foreground ring-4 ring-primary/20"
                         : "bg-muted text-muted-foreground"
-                    }`}
+                      }`}
                   >
                     {isCompleted ? <Check className="h-3.5 w-3.5" /> : idx + 1}
                   </div>
                   <span
-                    className={`text-[11px] mt-1.5 font-medium whitespace-nowrap ${
-                      isCurrent
-                        ? "text-primary font-bold"
-                        : isCompleted
+                    className={`text-[11px] mt-1.5 font-medium whitespace-nowrap ${isCurrent
+                      ? "text-primary font-bold"
+                      : isCompleted
                         ? "text-foreground"
                         : "text-muted-foreground"
-                    }`}
+                      }`}
                   >
                     {step}
                   </span>
                 </div>
                 {idx < WORKFLOW_STEPS.length - 1 && (
                   <div
-                    className={`h-0.5 flex-1 mx-2 ${
-                      idx < currentStep ? "bg-emerald-600" : "bg-muted"
-                    }`}
+                    className={`h-0.5 flex-1 mx-2 ${idx < currentStep ? "bg-emerald-600" : "bg-muted"
+                      }`}
                   />
                 )}
               </div>
@@ -561,13 +622,12 @@ export default function RequestDetailClient({ id }: { id: string }) {
                       </td>
                       <td className="p-3">
                         <span
-                          className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                            item.status === "done"
-                              ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                              : item.status === "inprogress"
+                          className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold ${item.status === "done"
+                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                            : item.status === "inprogress"
                               ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300"
                               : "bg-muted text-muted-foreground"
-                          }`}
+                            }`}
                         >
                           {item.status.toUpperCase()}
                         </span>
@@ -576,11 +636,10 @@ export default function RequestDetailClient({ id }: { id: string }) {
                         {item.technician_remark ? (
                           <div>
                             <span
-                              className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                                item.technician_remark === "OK"
-                                  ? "bg-emerald-100 text-emerald-800"
-                                  : "bg-red-100 text-red-800"
-                              }`}
+                              className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold ${item.technician_remark === "OK"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-red-100 text-red-800"
+                                }`}
                             >
                               {item.technician_remark}
                             </span>
@@ -597,11 +656,10 @@ export default function RequestDetailClient({ id }: { id: string }) {
                       <td className="p-3">
                         {item.decision ? (
                           <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold ${
-                              item.decision === "OK"
-                                ? "bg-emerald-600 text-white"
-                                : "bg-red-600 text-white"
-                            }`}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold ${item.decision === "OK"
+                              ? "bg-emerald-600 text-white"
+                              : "bg-red-600 text-white"
+                              }`}
                           >
                             {item.decision === "OK" ? (
                               <CheckCircle2 className="h-3 w-3" />
@@ -738,13 +796,12 @@ export default function RequestDetailClient({ id }: { id: string }) {
               {requestData.timeline.map((item) => (
                 <div key={item.id} className="relative">
                   <div
-                    className={`absolute -left-6 top-1 h-3.5 w-3.5 rounded-full border-2 border-background ${
-                      item.kind === "ok"
-                        ? "bg-emerald-600"
-                        : item.kind === "bad"
+                    className={`absolute -left-6 top-1 h-3.5 w-3.5 rounded-full border-2 border-background ${item.kind === "ok"
+                      ? "bg-emerald-600"
+                      : item.kind === "bad"
                         ? "bg-red-600"
                         : "bg-primary"
-                    }`}
+                      }`}
                   />
                   <div className="text-xs font-semibold text-foreground">{item.action}</div>
                   <div className="text-[11px] text-muted-foreground mt-0.5">
@@ -775,13 +832,12 @@ export default function RequestDetailClient({ id }: { id: string }) {
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-xs text-foreground">{appr.role_code} Approval</span>
                       <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          appr.decision === "approved"
-                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                            : appr.decision === "pending"
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${appr.decision === "approved"
+                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                          : appr.decision === "pending"
                             ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
                             : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
-                        }`}
+                          }`}
                       >
                         {appr.decision.toUpperCase()}
                       </span>
@@ -831,13 +887,12 @@ export default function RequestDetailClient({ id }: { id: string }) {
                           {ncr.ncr_no}
                         </Link>
                         <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                            ncr.severity === "Critical"
-                              ? "bg-red-100 text-red-700"
-                              : ncr.severity === "Major"
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${ncr.severity === "Critical"
+                            ? "bg-red-100 text-red-700"
+                            : ncr.severity === "Major"
                               ? "bg-orange-100 text-orange-700"
                               : "bg-amber-100 text-amber-700"
-                          }`}
+                            }`}
                         >
                           {ncr.severity}
                         </span>
@@ -998,9 +1053,8 @@ export default function RequestDetailClient({ id }: { id: string }) {
         <AppDialog
           open={Boolean(approvalActionType)}
           onClose={() => setApprovalActionType(null)}
-          title={`${
-            approvalActionType === "return" ? "Return Request for Revision" : "Reject Requisition"
-          }: ${requestData.request_no}`}
+          title={`${approvalActionType === "return" ? "Return Request for Revision" : "Reject Requisition"
+            }: ${requestData.request_no}`}
           description="Provide detailed feedback and mandatory remarks for the engineering requestor."
           size="md"
           primaryActionLabel={approvalActionType === "return" ? "Return with Remarks" : "Confirm Rejection"}
@@ -1013,9 +1067,8 @@ export default function RequestDetailClient({ id }: { id: string }) {
               Reviewer Justification Comments <span className="text-destructive">*</span>
             </label>
             <Textarea
-              placeholder={`Enter specific reasons for ${
-                approvalActionType === "return" ? "returning" : "rejecting"
-              } this requisition...`}
+              placeholder={`Enter specific reasons for ${approvalActionType === "return" ? "returning" : "rejecting"
+                } this requisition...`}
               value={approvalComment}
               onChange={(e) => setApprovalComment(e.target.value)}
               className="text-xs min-h-[90px]"
@@ -1023,6 +1076,42 @@ export default function RequestDetailClient({ id }: { id: string }) {
             />
           </div>
         </AppDialog>
+      )}
+
+      {/* 3-Step Allot Tests Wizard Dialog */}
+      {requestData && (
+        <AllotTestsDialog
+          isOpen={isAllotDialogOpen}
+          onClose={() => setIsAllotDialogOpen(false)}
+          request={requestData}
+          onSuccess={async () => {
+            await fetchRequest();
+          }}
+        />
+      )}
+
+      {/* Add / Edit Tests Re-Approval Dialog */}
+      {requestData && (
+        <AddEditTestsDialog
+          isOpen={isAddTestsDialogOpen}
+          onClose={() => setIsAddTestsDialogOpen(false)}
+          request={requestData}
+          onSuccess={async () => {
+            await fetchRequest();
+          }}
+        />
+      )}
+
+      {/* Edit Request Incharge Override Dialog */}
+      {requestData && (
+        <EditRequestDialog
+          isOpen={isEditDialogOpen}
+          onClose={() => setIsEditDialogOpen(false)}
+          request={requestData}
+          onSuccess={async () => {
+            await fetchRequest();
+          }}
+        />
       )}
     </div>
   );
