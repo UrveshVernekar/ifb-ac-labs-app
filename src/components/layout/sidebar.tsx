@@ -2,6 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
 import {
@@ -74,24 +75,55 @@ export function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse }: Side
           } ${isOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
       >
         {/* Sidebar Header / Brand */}
-        <div className="flex h-14 shrink-0 items-center justify-between px-3 border-b">
-          {!isCollapsed && (
-            <div className="flex items-center gap-2 px-2">
-              <div className="h-6 w-1 bg-red-600 rounded-full" />
-              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Navigation
-              </span>
-            </div>
+        <div className={`flex h-14 shrink-0 items-center border-b px-3 ${isCollapsed ? "justify-center" : "justify-between"}`}>
+          {!isCollapsed ? (
+            <>
+              <Link href="/" className="flex items-center gap-2 px-1">
+                <div className="relative w-20 h-6">
+                  <Image
+                    src="/images/IFB.png"
+                    alt="IFB Logo"
+                    fill
+                    sizes="80px"
+                    className="object-contain dark:brightness-0 dark:invert"
+                    priority
+                  />
+                </div>
+                <div className="h-3.5 w-px bg-border mx-0.5" />
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Labs
+                </span>
+              </Link>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={onToggleCollapse}
+                className="h-8 w-8 text-muted-foreground hover:text-foreground hidden lg:flex ml-auto"
+                title="Collapse sidebar"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onToggleCollapse}
+              className="h-13 w-13 flex items-center justify-center rounded-lg hover:bg-muted"
+              title="Expand sidebar"
+            >
+              <div className="relative w-10 h-8">
+                <Image
+                  src="/images/IFB.png"
+                  alt="IFB Logo"
+                  fill
+                  sizes="32px"
+                  className="object-contain dark:brightness-0 dark:invert"
+                  priority
+                />
+              </div>
+            </Button>
           )}
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onToggleCollapse}
-            className="h-8 w-8 text-muted-foreground hover:text-foreground hidden lg:flex ml-auto"
-            title={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-          >
-            {isCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
-          </Button>
         </div>
 
         {/* Navigation Links */}
@@ -109,8 +141,8 @@ export function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse }: Side
                 href={item.href}
                 onClick={onClose}
                 className={`flex items-center gap-3 px-3 py-2 rounded-md text-xs font-medium transition-colors ${isActive
-                    ? "bg-primary text-primary-foreground font-semibold shadow-2xs"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                  ? "bg-primary text-primary-foreground font-semibold shadow-2xs"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
                   } ${isCollapsed ? "justify-center px-2" : ""}`}
                 title={isCollapsed ? item.label : undefined}
               >

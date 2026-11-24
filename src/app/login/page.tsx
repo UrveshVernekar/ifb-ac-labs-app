@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, Suspense } from "react";
+import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -113,9 +114,20 @@ function LoginForm() {
     <div className="min-h-screen w-full flex flex-col justify-between bg-background text-foreground antialiased selection:bg-primary/20 selection:text-primary">
       {/* Top Bar with Brand & Theme Toggle */}
       <header className="flex h-14 items-center justify-between px-6 border-b bg-card/60 backdrop-blur-md">
-        <div className="flex items-center gap-2 font-bold tracking-tight text-lg">
-          <span className="text-red-600 dark:text-red-500 font-black tracking-normal">IFB</span>
-          <span className="text-foreground">LABS</span>
+        <div className="flex items-center gap-2.5 font-bold tracking-tight text-lg">
+          <div className="relative w-20 h-6">
+            <Image
+              src="/images/IFB.png"
+              alt="IFB Logo"
+              fill
+              sizes="80px"
+              className="object-contain dark:brightness-0 dark:invert"
+              priority
+            />
+          </div>
+          <span className="text-foreground font-black text-sm tracking-tight">
+            LABS
+          </span>
           <div className="h-4 w-px bg-border mx-1" />
           <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
             Quality Assurance Portal
@@ -129,9 +141,16 @@ function LoginForm() {
         <div className="w-full max-w-md space-y-6">
           {/* Card Header & Brand */}
           <Card className="border shadow-lg">
-            <CardHeader className="space-y-1.5 text-center pb-4">
-              <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary border border-primary/20">
-                <ShieldCheck className="h-6 w-6" />
+            <CardHeader className="space-y-2 text-center pb-4">
+              <div className="relative w-36 h-10 mx-auto mb-1">
+                <Image
+                  src="/images/IFB.png"
+                  alt="IFB Logo"
+                  fill
+                  sizes="144px"
+                  className="object-contain dark:brightness-0 dark:invert"
+                  priority
+                />
               </div>
               <CardTitle className="text-xl font-bold tracking-tight">
                 Sign In to Your Account

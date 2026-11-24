@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, Suspense } from "react";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { Header } from "./header";
 import { Sidebar } from "./sidebar";
@@ -24,9 +25,20 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
   if (isLoading) {
     return (
       <div className="h-screen w-screen flex flex-col items-center justify-center bg-background gap-3">
-        <div className="flex items-center gap-2 font-bold text-xl tracking-tight">
-          <span className="text-red-600 font-black">IFB</span>
-          <span className="text-foreground">LABS</span>
+        <div className="flex items-center gap-2">
+          <div className="relative w-24 h-7">
+            <Image
+              src="/images/IFB.png"
+              alt="IFB Logo"
+              fill
+              sizes="96px"
+              className="object-contain dark:brightness-0 dark:invert"
+              priority
+            />
+          </div>
+          <span className="text-foreground font-black text-sm tracking-tight">
+            LABS
+          </span>
         </div>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin text-primary" />
