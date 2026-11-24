@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
@@ -30,6 +30,7 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
   moduleKey: string;
   badge?: string;
+  badgeKey?: "approvals" | "ncr";
 }
 
 interface NavSection {
@@ -49,7 +50,7 @@ const NAV_SECTIONS: NavSection[] = [
     title: "Operations",
     items: [
       { label: "Test Requests", href: "/requests", icon: ClipboardList, moduleKey: "requests" },
-      { label: "Approvals Inbox", href: "/approvals", icon: CheckSquare, moduleKey: "approvals", badge: "1" },
+      { label: "Approvals Inbox", href: "/approvals", icon: CheckSquare, moduleKey: "approvals", badgeKey: "approvals" },
       { label: "Master Calendar", href: "/calendar", icon: Calendar, moduleKey: "calendar" },
       { label: "My Tests", href: "/my-tests", icon: PlayCircle, moduleKey: "my-tests" },
     ],
@@ -57,7 +58,7 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: "Quality Assurance",
     items: [
-      { label: "NCR Defects", href: "/ncr", icon: AlertOctagon, moduleKey: "ncr", badge: "3" },
+      { label: "NCR Defects", href: "/ncr", icon: AlertOctagon, moduleKey: "ncr", badgeKey: "ncr" },
       { label: "Initial Inspection", href: "/inspection", icon: ShieldCheck, moduleKey: "inspection" },
       { label: "Shipping Reports", href: "/shipping", icon: PackageCheck, moduleKey: "shipping" },
     ],
@@ -81,8 +82,56 @@ export interface SidebarProps {
 
 export function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse }: SidebarProps) {
   const pathname = usePathname();
-  const { hasAccess } = useAuth();
+  const { hasAccess, activeLab, effectiveRole } = useAuth();
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+  const [badgeCounts, setBadgeCounts] = useState<{ approvals?: number; ncr?: number }>({
+    approvals: 1,
+    ncr: 3,
+  });
+
+  useEffect(() => {
+    let isMounted = true;
+    async function loadBadgeCounts() {
+      try {
+        const labId = activeLab?.id || 1;
+        const [apprRes, ncrRes] = await Promise.all([
+          fetch(`/api/approvals?labId=${labId}&role=${effectiveRole}`),
+          fetch(`/api/ncr?labId=${labId}`),
+        ]);
+
+        let apprCount: number | undefined;
+        let ncrCount: number | undefined;
+
+        if (apprRes.ok) {
+          const apprData = await apprRes.json();
+          if (Array.isArray(apprData)) {
+            apprCount = apprData.length;
+          }
+        }
+
+        if (ncrRes.ok) {
+          const ncrData = await ncrRes.json();
+          if (Array.isArray(ncrData)) {
+            ncrCount = ncrData.filter((item: any) => item.status !== "Closed").length;
+          }
+        }
+
+        if (isMounted) {
+          setBadgeCounts({
+            approvals: apprCount,
+            ncr: ncrCount,
+          });
+        }
+      } catch {
+        // Fallback gracefully without breaking UI
+      }
+    }
+
+    loadBadgeCounts();
+    return () => {
+      isMounted = false;
+    };
+  }, [pathname, activeLab, effectiveRole]);
 
   const toggleSection = (sectionTitle: string) => {
     setCollapsedSections((prev) => ({
@@ -119,15 +168,13 @@ export function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse }: Side
 
       {/* Sidebar Container */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex flex-col border-r border-slate-200/90 dark:border-border bg-slate-50/90 dark:bg-card/95 backdrop-blur-md transition-all duration-300 h-full shrink-0 shadow-[1px_0_5px_rgba(0,0,0,0.02)] lg:static lg:z-0 ${
-          isCollapsed ? "w-16" : "w-64"
-        } ${isOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
+        className={`fixed inset-y-0 left-0 z-50 flex flex-col border-r border-slate-200/90 dark:border-border bg-slate-50/90 dark:bg-card/95 backdrop-blur-md transition-all duration-300 h-full shrink-0 shadow-[1px_0_5px_rgba(0,0,0,0.02)] lg:static lg:z-0 ${isCollapsed ? "w-16" : "w-64"
+          } ${isOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
       >
         {/* Sidebar Header / Brand */}
         <div
-          className={`flex h-14 shrink-0 items-center border-b border-slate-200/80 dark:border-border px-3 bg-slate-100/60 dark:bg-card ${
-            isCollapsed ? "justify-center" : "justify-between"
-          }`}
+          className={`flex h-14 shrink-0 items-center border-b border-slate-200/80 dark:border-border px-3 bg-slate-100/60 dark:bg-card ${isCollapsed ? "justify-center" : "justify-between"
+            }`}
         >
           {!isCollapsed ? (
             <>
@@ -199,9 +246,8 @@ export function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse }: Side
                   >
                     <span>{section.title}</span>
                     <ChevronDown
-                      className={`h-3 w-3 text-slate-400 group-hover:text-slate-600 dark:text-muted-foreground/60 transition-transform duration-200 ${
-                        isExpanded ? "rotate-0" : "-rotate-90"
-                      }`}
+                      className={`h-3 w-3 text-slate-400 group-hover:text-slate-600 dark:text-muted-foreground/60 transition-transform duration-200 ${isExpanded ? "rotate-0" : "-rotate-90"
+                        }`}
                     />
                   </button>
                 ) : (
@@ -212,11 +258,10 @@ export function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse }: Side
 
                 {/* Section Items */}
                 <div
-                  className={`space-y-0.5 overflow-hidden transition-all duration-200 ease-in-out ${
-                    !isCollapsed && !isExpanded
+                  className={`space-y-0.5 overflow-hidden transition-all duration-200 ease-in-out ${!isCollapsed && !isExpanded
                       ? "max-h-0 opacity-0 pointer-events-none"
                       : "max-h-96 opacity-100"
-                  }`}
+                    }`}
                 >
                   {visibleItems.map((item) => {
                     const Icon = item.icon;
@@ -224,25 +269,28 @@ export function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse }: Side
                       item.href === "/"
                         ? pathname === "/"
                         : pathname === item.href || pathname.startsWith(`${item.href}/`);
+                    const badgeValue = item.badgeKey
+                      ? badgeCounts[item.badgeKey] && badgeCounts[item.badgeKey]! > 0
+                        ? String(badgeCounts[item.badgeKey])
+                        : undefined
+                      : item.badge;
 
                     return (
                       <Link
                         key={item.href}
                         href={item.href}
                         onClick={onClose}
-                        className={`group relative flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all ${
-                          isActive
+                        className={`group relative flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all ${isActive
                             ? "bg-red-50/90 text-red-950 font-semibold border-l-[3px] border-red-600 shadow-2xs dark:bg-red-950/40 dark:text-red-200 dark:border-red-500"
                             : "text-slate-600 hover:text-slate-900 hover:bg-slate-200/50 dark:text-muted-foreground dark:hover:text-foreground dark:hover:bg-muted/60"
-                        } ${isCollapsed ? "justify-center px-2 py-2.5" : ""}`}
+                          } ${isCollapsed ? "justify-center px-2 py-2.5" : ""}`}
                         title={isCollapsed ? item.label : undefined}
                       >
                         <Icon
-                          className={`h-4 w-4 shrink-0 transition-colors ${
-                            isActive
+                          className={`h-4 w-4 shrink-0 transition-colors ${isActive
                               ? "text-red-600 dark:text-red-400"
                               : "text-slate-500 group-hover:text-slate-900 dark:text-muted-foreground dark:group-hover:text-foreground"
-                          }`}
+                            }`}
                         />
 
                         {!isCollapsed && (
@@ -250,9 +298,9 @@ export function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse }: Side
                         )}
 
                         {/* Notification / Attention Badge */}
-                        {!isCollapsed && item.badge && !isActive && (
+                        {!isCollapsed && badgeValue && !isActive && (
                           <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-red-600 text-white shadow-2xs shrink-0">
-                            {item.badge}
+                            {badgeValue}
                           </span>
                         )}
 
@@ -262,7 +310,7 @@ export function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse }: Side
                         )}
 
                         {/* Collapsed dot indicator for items with badge */}
-                        {isCollapsed && item.badge && !isActive && (
+                        {isCollapsed && badgeValue && !isActive && (
                           <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-red-600 ring-2 ring-background" />
                         )}
                       </Link>

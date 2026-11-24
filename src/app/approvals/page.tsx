@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
 import { useNotification } from "@/hooks/use-notification";
 import { PageHeader } from "@/components/common/layout/page-header";
@@ -13,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Check, Undo2, X, Clock, ShieldCheck } from "lucide-react";
 
 export default function ApprovalsPage() {
+  const router = useRouter();
   const { user, effectiveRole, activeLab } = useAuth();
   const { notify } = useNotification();
 
@@ -103,8 +106,15 @@ export default function ApprovalsPage() {
       header: "Request No.",
       sortable: true,
       render: (row) => (
-        <span className="font-semibold text-foreground">{row.request_no}</span>
+        <Link
+          href={`/requests/${row.request_id}`}
+          className="font-semibold text-primary hover:underline tracking-tight"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {row.request_no}
+        </Link>
       ),
+      exportValue: (row) => row.request_no,
     },
     {
       key: "request_date",
@@ -115,12 +125,14 @@ export default function ApprovalsPage() {
           {new Date(row.request_date).toLocaleDateString()}
         </span>
       ),
+      exportValue: (row) => new Date(row.request_date).toLocaleDateString(),
     },
     {
       key: "model_name",
       header: "Product Model",
       sortable: true,
       render: (row) => <span className="font-medium">{row.model_name || "—"}</span>,
+      exportValue: (row) => row.model_name || "",
     },
     {
       key: "role_code",
@@ -130,16 +142,19 @@ export default function ApprovalsPage() {
           {row.role_code}
         </span>
       ),
+      exportValue: (row) => row.role_code,
     },
     {
       key: "criticality",
       header: "Criticality",
       render: (row) => <StatusBadge status={row.criticality} category="criticality" />,
+      exportValue: (row) => row.criticality,
     },
     {
       key: "requestor_name",
       header: "Requestor",
       render: (row) => row.requestor_name,
+      exportValue: (row) => row.requestor_name,
     },
   ];
 
@@ -161,12 +176,17 @@ export default function ApprovalsPage() {
         searchPlaceholder="Search approvals by request no, model, requestor..."
         isLoading={loading}
         emptyText="No pending approvals in your inbox. You are completely caught up!"
+        onRowClick={(row) => router.push(`/requests/${row.request_id}`)}
         actionRenderer={(row) => (
-          <div className="flex items-center gap-1.5 justify-end">
+          <div
+            className="flex items-center gap-1.5 justify-end"
+            onClick={(e) => e.stopPropagation()}
+          >
             <Button
               size="sm"
               variant="default"
-              onClick={() => {
+              onClick={(e) => {
+                e.stopPropagation();
                 setSelectedApproval(row);
                 setActionType("approve");
               }}
@@ -179,7 +199,8 @@ export default function ApprovalsPage() {
             <Button
               size="sm"
               variant="outline"
-              onClick={() => {
+              onClick={(e) => {
+                e.stopPropagation();
                 setSelectedApproval(row);
                 setActionType("return");
               }}
@@ -192,7 +213,8 @@ export default function ApprovalsPage() {
             <Button
               size="sm"
               variant="outline"
-              onClick={() => {
+              onClick={(e) => {
+                e.stopPropagation();
                 setSelectedApproval(row);
                 setActionType("reject");
               }}
