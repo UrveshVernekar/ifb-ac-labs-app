@@ -306,6 +306,7 @@ function RaiseRequestContent() {
         }
 
         const json = await res.json();
+        const createdId = json.id || json.request_id;
 
         notify({
           type: "SUCCESS",
@@ -313,7 +314,7 @@ function RaiseRequestContent() {
           message: `Request ${json.request_no} successfully recorded in ${activeLab?.lab_name}.`,
         });
 
-        router.push(isDraft ? `/requests/${json.id}` : "/requests");
+        router.push(isDraft ? (createdId ? `/requests/${createdId}` : "/requests") : "/requests");
       }
     } catch (err: any) {
       console.error(err);
@@ -641,11 +642,10 @@ function RaiseRequestContent() {
                           return (
                             <div
                               key={t.id}
-                              className={`flex items-center justify-between p-2.5 rounded-lg border transition-all ${
-                                isSelected
+                              className={`flex items-center justify-between p-2.5 rounded-lg border transition-all ${isSelected
                                   ? "border-primary/50 bg-primary/5 dark:bg-primary/10"
                                   : "border-border hover:bg-muted/30"
-                              }`}
+                                }`}
                             >
                               <div className="flex items-start gap-2.5 flex-1 pr-3">
                                 <Checkbox

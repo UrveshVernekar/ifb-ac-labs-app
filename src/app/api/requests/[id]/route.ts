@@ -45,29 +45,111 @@ export async function GET(
     );
 
     // 3. Fetch test items with schedule & tech details
-    const items = await query<any[]>(
+    const rawItems = await query<any[]>(
       `
       SELECT 
         tri.*,
         tm.test_code, tm.test_name, tc.category_name AS test_category,
         tm.run_minutes, tm.install_minutes, tm.condition_minutes, tm.buffer_minutes,
         tech.full_name AS assigned_tech_name,
-        dec_user.full_name AS decided_by_name,
-        sb.facility_id, lf.facility_code, lf.facility_name,
-        sb.planned_start, sb.planned_end, sb.actual_start, sb.actual_end,
-        sb.status AS block_status
+        dec_user.full_name AS decided_by_name
       FROM test_request_item tri
       JOIN test_master tm ON tri.test_id = tm.id
       LEFT JOIN test_category tc ON tm.category_id = tc.id
       LEFT JOIN user_master tech ON tri.assigned_tech_id = tech.id
       LEFT JOIN user_master dec_user ON tri.decided_by = dec_user.id
-      LEFT JOIN schedule_block sb ON tri.id = sb.request_item_id AND sb.active = 1
-      LEFT JOIN lab_facility lf ON sb.facility_id = lf.id
       WHERE tri.request_id = ? AND tri.active = 1
       ORDER BY tri.id ASC
       `,
       [requestId]
     );
+
+    // Fetch schedule blocks for these items
+    const scheduleBlocks =
+      rawItems.length > 0
+        ? await query<any[]>(
+            `
+            SELECT 
+              sb.id AS block_id, sb.request_item_id, sb.facility_id,
+              lf.facility_code, lf.facility_name,
+              sb.planned_start, sb.planned_end, sb.actual_start, sb.actual_end,
+              sb.status AS block_status
+            FROM schedule_block sb
+            LEFT JOIN lab_facility lf ON sb.facility_id = lf.id
+            WHERE sb.request_item_id IN (${rawItems.map((i) => Number(i.id)).join(",")})
+              AND sb.active = 1
+            ORDER BY sb.id ASC
+            `
+          )
+        : [];
+
+    const blocksByItem = new Map<number, any[]>();
+    for (const sb of scheduleBlocks) {
+      const list = blocksByItem.get(sb.request_item_id) || [];
+      list.push(sb);
+      blocksByItem.set(sb.request_item_id, list);
+    }
+
+    const items = rawItems.map((item) => {
+      const blocks = blocksByItem.get(item.id) || [];
+      if (blocks.length === 0) {
+        return {
+          ...item,
+          facility_id: null,
+          facility_code: null,
+          facility_name: null,
+          planned_start: null,
+          planned_end: null,
+          actual_start: null,
+          actual_end: null,
+          block_status: null,
+          blocks: [],
+        };
+      }
+
+      const facilityCodes = Array.from(new Set(blocks.map((b) => b.facility_code).filter(Boolean)));
+      const facilityNames = Array.from(new Set(blocks.map((b) => b.facility_name).filter(Boolean)));
+
+      const isParallel = facilityNames.length > 1;
+      const combinedFacilityName = isParallel
+        ? `${facilityNames.join(" + ")} (Parallel)`
+        : facilityNames[0] || null;
+      const combinedFacilityCode = isParallel
+        ? `${facilityCodes.join(" + ")} (Parallel)`
+        : facilityCodes[0] || null;
+
+      const plannedStart = blocks.reduce(
+        (min, b) => (!min || new Date(b.planned_start) < new Date(min) ? b.planned_start : min),
+        null as string | null
+      );
+      const plannedEnd = blocks.reduce(
+        (max, b) => (!max || new Date(b.planned_end) > new Date(max) ? b.planned_end : max),
+        null as string | null
+      );
+      const actualStart = blocks.reduce(
+        (min, b) =>
+          b.actual_start && (!min || new Date(b.actual_start) < new Date(min)) ? b.actual_start : min,
+        null as string | null
+      );
+      const actualEnd = blocks.reduce(
+        (max, b) =>
+          b.actual_end && (!max || new Date(b.actual_end) > new Date(max)) ? b.actual_end : max,
+        null as string | null
+      );
+
+      return {
+        ...item,
+        facility_id: blocks[0].facility_id,
+        facility_code: combinedFacilityCode,
+        facility_name: combinedFacilityName,
+        planned_start: plannedStart,
+        planned_end: plannedEnd,
+        actual_start: actualStart,
+        actual_end: actualEnd,
+        block_status: blocks[0].block_status,
+        blocks,
+      };
+    });
 
     // 4. Fetch approval history
     const approvals = await query<any[]>(
@@ -310,7 +392,7 @@ export async function PATCH(
         }
 
         await query(
-          `UPDATE test_request SET state = 'PENDING', is_draft = 0, updated_by = ?, updated_at = NOW() WHERE id = ?`,
+          `UPDATE test_request SET state = 'PENDING', updated_by = ?, updated_at = NOW() WHERE id = ?`,
           [userId, requestId]
         );
 
