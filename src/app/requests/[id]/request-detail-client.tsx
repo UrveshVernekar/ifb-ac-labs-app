@@ -37,6 +37,7 @@ import {
   Play,
   Plus,
   Edit3,
+  Send,
 } from "lucide-react";
 import { AllotTestsDialog } from "@/components/requests/allot-tests-dialog";
 import { AddEditTestsDialog } from "@/components/requests/add-edit-tests-dialog";
@@ -173,6 +174,31 @@ export default function RequestDetailClient({ id }: { id: string }) {
       notify("ERROR", "Evaluation Failed", err.message || "An unexpected error occurred");
     } finally {
       setIsApprovalSubmitting(false);
+    }
+  };
+
+  // Handle Official Draft Submission
+  const handleSubmitDraft = async () => {
+    try {
+      setIsActionSubmitting(true);
+      const res = await fetch(`/api/requests/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "submit_draft",
+          userId: user?.id || 1,
+        }),
+      });
+      if (!res.ok) {
+        const errJson = await res.json();
+        throw new Error(errJson.error || "Failed to submit draft requisition");
+      }
+      notify("SUCCESS", "Requisition Submitted", "Requisition officially submitted and routed for stage-gate approvals.");
+      await fetchRequest();
+    } catch (err: any) {
+      notify("ERROR", "Submission Failed", err.message || "Failed to submit draft");
+    } finally {
+      setIsActionSubmitting(false);
     }
   };
 
@@ -313,6 +339,29 @@ export default function RequestDetailClient({ id }: { id: string }) {
 
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2">
+          {requestData.state === "DRAFT" && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5 text-xs text-blue-600 border-blue-300 hover:bg-blue-50 dark:border-blue-800 dark:hover:bg-blue-950/40 cursor-pointer"
+                onClick={() => router.push(`/requests/raise?draftId=${requestData.id}`)}
+              >
+                <Edit3 className="h-3.5 w-3.5" />
+                <span>Edit Draft</span>
+              </Button>
+              <Button
+                size="sm"
+                className="gap-1.5 text-xs bg-blue-600 hover:bg-blue-700 text-white font-medium cursor-pointer shadow-xs"
+                disabled={isActionSubmitting}
+                onClick={handleSubmitDraft}
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>Submit Requisition</span>
+              </Button>
+            </>
+          )}
+
           {canApprove && (
             <>
               <Button
@@ -441,6 +490,45 @@ export default function RequestDetailClient({ id }: { id: string }) {
           </Button>
         </div>
       </div>
+
+      {/* Draft Requisition Banner */}
+      {requestData.state === "DRAFT" && (
+        <div className="bg-blue-50/90 dark:bg-blue-950/30 border border-blue-200/90 dark:border-blue-800/60 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xs">
+          <div className="flex items-start gap-3">
+            <div className="h-9 w-9 rounded-full bg-blue-100 dark:bg-blue-900/50 flex items-center justify-center shrink-0 text-blue-700 dark:text-blue-300 mt-0.5">
+              <FileText className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-xs font-bold text-blue-950 dark:text-blue-200 uppercase tracking-wider">
+                This Requisition is Saved as a Draft
+              </h3>
+              <p className="text-xs text-blue-800/90 dark:text-blue-300/80 mt-0.5">
+                This requisition has not been officially submitted yet. Stage-gate approvals (HOD, R&D, Logistics) and lab scheduling will begin once you submit it.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 px-3 text-xs border-blue-300 text-blue-700 hover:bg-blue-100 dark:border-blue-700 dark:text-blue-300 dark:hover:bg-blue-900/40 cursor-pointer gap-1"
+              onClick={() => router.push(`/requests/raise?draftId=${requestData.id}`)}
+            >
+              <Edit3 className="h-3.5 w-3.5" />
+              <span>Edit Draft</span>
+            </Button>
+            <Button
+              size="sm"
+              className="h-8 px-3.5 text-xs bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-xs gap-1.5 cursor-pointer"
+              disabled={isActionSubmitting}
+              onClick={handleSubmitDraft}
+            >
+              <Send className="h-3.5 w-3.5" />
+              <span>Submit Requisition</span>
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Pending Stage-Gate Review Action Banner */}
       {canApprove && pendingApproval && (

@@ -51,6 +51,11 @@ export default function RequestsPage() {
   const stateTabs: { label: string; value: string; count?: number }[] = [
     { label: "All Requests", value: "ALL", count: requests.length },
     {
+      label: "Drafts",
+      value: "DRAFT",
+      count: requests.filter((r) => r.state === "DRAFT").length,
+    },
+    {
       label: "Pending",
       value: "PENDING",
       count: requests.filter((r) => r.state === "PENDING").length,

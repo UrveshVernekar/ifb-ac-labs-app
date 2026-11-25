@@ -20,6 +20,8 @@ import {
   AlertCircle,
   FileText,
   ExternalLink,
+  Edit3,
+  Send,
 } from "lucide-react";
 
 export interface ApprovalDrawerProps {
@@ -222,6 +224,41 @@ export function ApprovalDrawer({
     }
   };
 
+  const handleSubmitDraft = async () => {
+    if (!effectiveRequestId) return;
+    setSubmitting(true);
+    try {
+      const res = await fetch(`/api/requests/${effectiveRequestId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "submit_draft",
+          userId: user?.id || 1,
+        }),
+      });
+      if (!res.ok) {
+        const errJson = await res.json();
+        throw new Error(errJson.error || "Failed to submit draft requisition");
+      }
+      notify({
+        type: "SUCCESS",
+        title: "Requisition Submitted",
+        message: `Draft ${requestNo} has been officially submitted and routed for stage-gate approvals.`,
+      });
+      onClose();
+      onSuccess?.();
+    } catch (err: any) {
+      console.error(err);
+      notify({
+        type: "ERROR",
+        title: "Submission Failed",
+        message: err.message || "Failed to submit draft",
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   if (!mounted || !isRendered) return null;
 
   const requestNo =
@@ -287,7 +324,12 @@ export function ApprovalDrawer({
           {/* Status Chips & Open Full Request Link */}
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border/60">
             <div className="flex items-center gap-2">
-              {pendingApproval ? (
+              {state === "DRAFT" ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-900 dark:bg-blue-950/70 dark:text-blue-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-blue-600 dark:bg-blue-400" />
+                  Draft
+                </span>
+              ) : pendingApproval ? (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-300">
                   <span className="h-1.5 w-1.5 rounded-full bg-amber-600 dark:bg-amber-400" />
                   Pending approval — {roleCode}
@@ -576,6 +618,44 @@ export function ApprovalDrawer({
               >
                 <Check className="h-3.5 w-3.5" />
                 <span>Approve Requisition</span>
+              </Button>
+            </>
+          ) : state === "DRAFT" ? (
+            <>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onClose}
+                  className="text-xs h-8 cursor-pointer"
+                >
+                  Close
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    onClose();
+                    router.push(`/requests/raise?draftId=${effectiveRequestId}`);
+                  }}
+                  className="h-8 px-3 text-xs text-blue-600 border-blue-300 dark:border-blue-800 hover:bg-blue-50 dark:hover:bg-blue-950/40 gap-1.5 cursor-pointer"
+                >
+                  <Edit3 className="h-3.5 w-3.5" />
+                  <span>Edit Draft</span>
+                </Button>
+              </div>
+
+              <Button
+                type="button"
+                size="sm"
+                disabled={submitting}
+                onClick={handleSubmitDraft}
+                className="h-8 px-4 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold gap-1.5 shadow-xs cursor-pointer"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>Submit Requisition</span>
               </Button>
             </>
           ) : (
