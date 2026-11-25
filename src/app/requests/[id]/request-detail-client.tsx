@@ -97,10 +97,17 @@ export default function RequestDetailClient({ id }: { id: string }) {
   const [isApprovalSubmitting, setIsApprovalSubmitting] = useState(false);
 
   const fetchRequest = async () => {
+    if (!id || id === "undefined" || isNaN(Number(id))) {
+      setIsLoading(false);
+      return;
+    }
     try {
       setIsLoading(true);
       const res = await fetch(`/api/requests/${id}`);
-      if (!res.ok) throw new Error("Failed to load request details");
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.error || "Failed to load request details");
+      }
       const data = await res.json();
       setRequestData(data);
     } catch (err: any) {
@@ -118,7 +125,19 @@ export default function RequestDetailClient({ id }: { id: string }) {
   const currentStep = requestData ? STATE_STEP_MAP[requestData.state] ?? 0 : 0;
   const isIncharge = effectiveRole === "INC" || effectiveRole === "SUPER_ADMIN";
   const isHod = effectiveRole === "HOD" || effectiveRole === "SUPER_ADMIN";
-  const unscheduledCount = requestData?.items.filter((item) => item.status === "unscheduled").length || 0;
+
+  // Deduplicate items by ID to guarantee unique keys across rendering cycles
+  const uniqueItems = React.useMemo(() => {
+    if (!requestData?.items || !Array.isArray(requestData.items)) return [];
+    const seen = new Set();
+    return requestData.items.filter((item) => {
+      if (seen.has(item.id)) return false;
+      seen.add(item.id);
+      return true;
+    });
+  }, [requestData?.items]);
+
+  const unscheduledCount = uniqueItems.filter((item) => item.status === "unscheduled").length;
 
   const pendingApproval = requestData?.approvals?.find(
     (a: any) => a.decision === "pending"
@@ -624,7 +643,7 @@ export default function RequestDetailClient({ id }: { id: string }) {
       <Tabs defaultValue="tests" className="space-y-4">
         <TabsList className="bg-card border">
           <TabsTrigger value="tests" className="text-xs">
-            Tests ({requestData.items.length})
+            Tests ({uniqueItems.length})
           </TabsTrigger>
           <TabsTrigger value="details" className="text-xs">
             Requisition Details
@@ -673,7 +692,7 @@ export default function RequestDetailClient({ id }: { id: string }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {requestData.items.map((item, index) => (
+                  {uniqueItems.map((item, index) => (
                     <tr key={item.id} className="hover:bg-muted/10">
                       <td className="p-3 text-muted-foreground">{index + 1}</td>
                       <td className="p-3">

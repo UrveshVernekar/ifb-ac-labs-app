@@ -129,6 +129,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      id: createdId,
       request_id: createdId,
       request_no: createdNo,
     });

@@ -18,7 +18,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "IFB Quality Labs Portal | Multi-Lab Management",
+  title: "IFB Labs Portal",
   description: "Enterprise multi-laboratory design quality assurance and test management platform",
 };
 

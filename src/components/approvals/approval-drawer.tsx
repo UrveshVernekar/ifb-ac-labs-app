@@ -140,10 +140,20 @@ export function ApprovalDrawer({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, submitting, actionType, onClose]);
 
+  // Deduplicate items by ID
+  const uniqueItems = useMemo(() => {
+    if (!details?.items || !Array.isArray(details.items)) return [];
+    const seen = new Set();
+    return details.items.filter((item: any) => {
+      if (seen.has(item.id)) return false;
+      seen.add(item.id);
+      return true;
+    });
+  }, [details?.items]);
+
   // Compute total duration of tests
   const totalLabMinutes = useMemo(() => {
-    if (!details?.items || !Array.isArray(details.items)) return 0;
-    return details.items.reduce((acc: number, item: any) => {
+    return uniqueItems.reduce((acc: number, item: any) => {
       const run = Number(item.run_minutes) || 0;
       const prep =
         (Number(item.install_minutes) || 0) +
@@ -151,7 +161,7 @@ export function ApprovalDrawer({
         (Number(item.buffer_minutes) || 0);
       return acc + run + prep;
     }, 0);
-  }, [details?.items]);
+  }, [uniqueItems]);
 
   // Determine if there is a pending approval record and if user can evaluate it
   const pendingApproval = useMemo(() => {
@@ -432,7 +442,7 @@ export function ApprovalDrawer({
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                Tests ({details?.items?.length || 0}) · {formatMinutes(totalLabMinutes)} total lab time
+                Tests ({uniqueItems.length}) · {formatMinutes(totalLabMinutes)} total lab time
               </h3>
             </div>
 
@@ -451,8 +461,8 @@ export function ApprovalDrawer({
                         Loading test parameters...
                       </td>
                     </tr>
-                  ) : details?.items && details.items.length > 0 ? (
-                    details.items.map((t: any) => {
+                  ) : uniqueItems.length > 0 ? (
+                    uniqueItems.map((t: any) => {
                       const runM = Number(t.run_minutes) || 0;
                       const prepM =
                         (Number(t.install_minutes) || 0) +
