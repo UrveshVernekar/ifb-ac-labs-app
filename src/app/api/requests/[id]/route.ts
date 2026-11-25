@@ -223,6 +223,144 @@ export async function PATCH(
       return NextResponse.json({ success: true, message: 'Request force closed successfully' });
     }
 
+    if (action === 'submit_draft' || action === 'update_draft') {
+      const reqRows: any[] = await query(`SELECT id, request_no, lab_id, requestor_id, state FROM test_request WHERE id = ?`, [requestId]);
+      if (!reqRows.length) {
+        return NextResponse.json({ error: 'Request not found' }, { status: 404 });
+      }
+      const req = reqRows[0];
+      if (req.state !== 'DRAFT') {
+        return NextResponse.json({ error: 'Only draft requisitions can be edited or submitted' }, { status: 400 });
+      }
+
+      const {
+        model_id,
+        criticality,
+        need_by_date,
+        submission_type,
+        event_type,
+        purpose,
+        change_desc,
+        reservation_no,
+        full_loaded,
+        serials,
+        tests: testItems,
+      } = body;
+
+      // 1. Update fields if provided
+      await query(
+        `UPDATE test_request 
+         SET model_id = COALESCE(?, model_id),
+             criticality = COALESCE(?, criticality),
+             need_by_date = COALESCE(?, need_by_date),
+             submission_type = COALESCE(?, submission_type),
+             event_type = COALESCE(?, event_type),
+             purpose = COALESCE(?, purpose),
+             change_desc = COALESCE(?, change_desc),
+             reservation_no = COALESCE(?, reservation_no),
+             full_loaded = COALESCE(?, full_loaded),
+             updated_by = ?, updated_at = NOW()
+         WHERE id = ?`,
+        [
+          model_id ? Number(model_id) : null,
+          criticality || null,
+          need_by_date || null,
+          submission_type || null,
+          event_type || null,
+          purpose || null,
+          change_desc || null,
+          reservation_no || null,
+          full_loaded || null,
+          userId,
+          requestId,
+        ]
+      );
+
+      // 2. If serials provided, replace serials
+      if (Array.isArray(serials)) {
+        await query(`DELETE FROM test_request_serial WHERE request_id = ?`, [requestId]);
+        for (const s of serials) {
+          if (s.serial_no?.trim()) {
+            await query(
+              `INSERT INTO test_request_serial (request_id, unit_type, serial_no, created_by) VALUES (?, ?, ?, ?)`,
+              [requestId, s.unit_type || 'IDU', s.serial_no.trim(), userId]
+            );
+          }
+        }
+      }
+
+      // 3. If tests provided, replace items
+      if (Array.isArray(testItems)) {
+        await query(`DELETE FROM test_request_item WHERE request_id = ?`, [requestId]);
+        for (const t of testItems) {
+          if (t.test_id) {
+            await query(
+              `INSERT INTO test_request_item (request_id, test_id, ikit_length, status, active, created_by, created_at) VALUES (?, ?, ?, 'unscheduled', 1, ?, NOW())`,
+              [requestId, t.test_id, t.ikit_length || '3.0m', userId]
+            );
+          }
+        }
+      }
+
+      // 4. If action is submit_draft, transition to PENDING and initialize stage-gate approvals
+      if (action === 'submit_draft') {
+        const checkItems: any[] = await query(`SELECT id FROM test_request_item WHERE request_id = ? AND active = 1`, [requestId]);
+        if (!checkItems.length) {
+          return NextResponse.json({ error: 'Cannot submit a requisition without tests selected' }, { status: 400 });
+        }
+
+        await query(
+          `UPDATE test_request SET state = 'PENDING', is_draft = 0, updated_by = ?, updated_at = NOW() WHERE id = ?`,
+          [userId, requestId]
+        );
+
+        // Initialize stage-gate approvals (HOD, RD, LOG) if not already initialized
+        const existingApprovals: any[] = await query(`SELECT id FROM request_approval_history WHERE request_id = ? AND active = 1`, [requestId]);
+        if (!existingApprovals.length) {
+          const hodUser = await query<any[]>(`SELECT user_id FROM lab_user_role WHERE role_id = 2 AND (lab_id = ? OR lab_id IS NULL) LIMIT 1`, [req.lab_id]);
+          const rdUser = await query<any[]>(`SELECT user_id FROM lab_user_role WHERE role_id = 4 AND (lab_id = ? OR lab_id IS NULL) LIMIT 1`, [req.lab_id]);
+          const logUser = await query<any[]>(`SELECT user_id FROM lab_user_role WHERE role_id = 7 AND (lab_id = ? OR lab_id IS NULL) LIMIT 1`, [req.lab_id]);
+
+          const approverRoles = [
+            { role: 'HOD', id: hodUser[0]?.user_id || 2 },
+            { role: 'RD', id: rdUser[0]?.user_id || 4 },
+            { role: 'LOG', id: logUser[0]?.user_id || 12 },
+          ];
+
+          for (const ar of approverRoles) {
+            await query(
+              `INSERT INTO request_approval_history (request_id, approval_stage, cycle_number, role_code, approver_id, decision, created_by, created_at)
+               VALUES (?, 'request', 1, ?, ?, 'pending', ?, NOW())`,
+              [requestId, ar.role, ar.id, userId || req.requestor_id]
+            );
+          }
+        }
+
+        await query(
+          `INSERT INTO audit_log (lab_id, user_id, action_name, entity_name, entity_id, reference_no, action_details, created_at)
+           VALUES (?, ?, 'SUBMIT_DRAFT', 'test_request', ?, ?, ?, NOW())`,
+          [
+            req.lab_id,
+            userId,
+            requestId,
+            req.request_no,
+            JSON.stringify({ message: 'Draft submitted as official requisition' }),
+          ]
+        );
+
+        return NextResponse.json({
+          success: true,
+          message: 'Requisition submitted successfully. Sent for HOD / RD / Logistics approval.',
+          state: 'PENDING',
+        });
+      }
+
+      return NextResponse.json({
+        success: true,
+        message: 'Draft requisition updated successfully',
+      });
+    }
+
     if (action === 'edit_request') {
       const { need_by_date, criticality, purpose } = body;
       await query(
