@@ -26,6 +26,7 @@ export interface AppDialogProps {
   onPrimaryAction?: () => void | Promise<void>;
   onSecondaryAction?: () => void;
   primaryActionVariant?: "default" | "destructive" | "outline" | "secondary";
+  primaryActionDisabled?: boolean;
   isLoading?: boolean;
   size?: "sm" | "md" | "lg" | "xl" | "full";
   maxWidth?: string;
@@ -46,6 +47,7 @@ export function AppDialog({
   onPrimaryAction,
   onSecondaryAction,
   primaryActionVariant = "default",
+  primaryActionDisabled = false,
   isLoading = false,
   size = "md",
   maxWidth,
@@ -108,7 +110,7 @@ export function AppDialog({
               variant={primaryActionVariant}
               size="sm"
               onClick={onPrimaryAction}
-              disabled={isLoading}
+              disabled={isLoading || primaryActionDisabled}
               className="text-xs gap-1.5"
             >
               {isLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
