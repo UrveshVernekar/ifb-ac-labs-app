@@ -1,7 +1,9 @@
 const mysql = require('mysql2/promise');
 
 async function cleanSlate() {
-  const host = process.env.DB_HOST || 'localhost';
+  require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
+
+  const host = process.env.DB_HOST || '10.0.7.25';
   const user = process.env.DB_USER || 'iotacuser';
   const password = process.env.DB_PASSWORD || 'Iot@2026#$';
   const database = process.env.DB_NAME || 'lab_db';
@@ -32,6 +34,7 @@ async function cleanSlate() {
     'test_request_part',
     'test_request_item',
     'test_request',
+    'app_sequence',
   ];
 
   await conn.query('SET FOREIGN_KEY_CHECKS = 0;');

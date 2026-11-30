@@ -1,0 +1,66 @@
+services:
+  # ----------------------------------------------------------------------------
+  # Next.js Application Service
+  # ----------------------------------------------------------------------------
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ifb-ac-labs-app
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    env_file:
+      - .env
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - HOSTNAME=0.0.0.0
+    # depends_on:
+    #   db:
+    #     condition: service_healthy
+    networks:
+      - ifb-labs-network
+
+  # ----------------------------------------------------------------------------
+  # MySQL 8.0 Database Service with Automated Schema Initialization
+  # ----------------------------------------------------------------------------
+  db:
+    image: mysql:8.0
+    container_name: ifb-ac-labs-db
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      # Forwarded to port 3307 by default to prevent conflicts if host runs local MySQL on 3306
+      - "${DB_PORT_FORWARD:-3307}:3306"
+    volumes:
+      - ifb_db_data:/var/lib/mysql
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    command:
+      - --default-authentication-plugin=mysql_native_password
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: [ "CMD", "mysqladmin", "ping", "-h", "localhost" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - ifb-labs-network
+
+# ------------------------------------------------------------------------------
+# Persistent Storage Volumes
+# ------------------------------------------------------------------------------
+volumes:
+  ifb_db_data:
+    name: ifb_ac_labs_db_data
+
+# ------------------------------------------------------------------------------
+# Bridge Network for Internal Service Communication
+# ------------------------------------------------------------------------------
+networks:
+  ifb-labs-network:
+    name: ifb_ac_labs_network
+    driver: bridge

@@ -23,49 +23,6 @@ import {
   UserCheck,
 } from "lucide-react";
 
-const DEMO_PERSONAS = [
-  {
-    role: "SUPER_ADMIN",
-    roleName: "Super Admin (You)",
-    name: "Urvesh Vernekar",
-    email: "urvesh_vernekar@ifbglobal.com",
-    password: "Admin@123",
-    badge: "Enterprise Root",
-  },
-  {
-    role: "HOD",
-    roleName: "QA HOD",
-    name: "Rajesh Kamat",
-    email: "qa.hod@ifb-demo.local",
-    password: "Ifbgoa123$#",
-    badge: "Approvals PIC",
-  },
-  {
-    role: "INC",
-    roleName: "Lab Incharge",
-    name: "Mahesh Gaonkar",
-    email: "dqa.incharge@ifb-demo.local",
-    password: "Ifbgoa123$#",
-    badge: "Chamber Custody",
-  },
-  {
-    role: "RD",
-    roleName: "R&D Design",
-    name: "Sneha Fernandes",
-    email: "sneha.f@ifb-demo.local",
-    password: "Ifbgoa123$#",
-    badge: "Requisitions",
-  },
-  {
-    role: "TECH",
-    roleName: "Lab Technician",
-    name: "Rohan Parab",
-    email: "rohan.p@ifb-demo.local",
-    password: "Ifbgoa123$#",
-    badge: "Execution",
-  },
-];
-
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -102,12 +59,6 @@ function LoginForm() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleSelectDemo = (persona: (typeof DEMO_PERSONAS)[0]) => {
-    setEmail(persona.email);
-    setPassword(persona.password);
-    setErrorMessage(null);
   };
 
   return (
