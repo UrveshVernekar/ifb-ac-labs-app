@@ -1,4 +1,5 @@
 import mysql from 'mysql2/promise';
+import { ensureDatabaseProvisioned } from './db-init';
 
 // MySQL connection pool for lab_db
 const pool = mysql.createPool({
@@ -15,8 +16,20 @@ const pool = mysql.createPool({
 });
 
 export async function query<T = any>(sql: string, params: any[] = []): Promise<T> {
-  const [rows] = await pool.execute(sql, params);
-  return rows as T;
+  try {
+    const [rows] = await pool.execute(sql, params);
+    return rows as T;
+  } catch (err: any) {
+    if (err && (err.code === 'ER_BAD_DB_ERROR' || err.errno === 1049)) {
+      console.warn(`[DB] Database not found. Triggering automated provisioning...`);
+      const provisioned = await ensureDatabaseProvisioned();
+      if (provisioned) {
+        const [rows] = await pool.execute(sql, params);
+        return rows as T;
+      }
+    }
+    throw err;
+  }
 }
 
 export default pool;

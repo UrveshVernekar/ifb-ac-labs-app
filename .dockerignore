@@ -1,0 +1,34 @@
+# Dependencies and build outputs
+node_modules
+.next
+out
+build
+dist
+
+# Version control and IDE
+.git
+.gitignore
+.vscode
+.idea
+*.suo
+*.user
+
+# Local environment configuration
+.env
+.env*.local
+.env.production
+.env.development
+
+# Logs and runtime traces
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+*.log
+
+# Docker metadata & local test scripts
+Dockerfile*
+docker-compose*
+.dockerignore
+.system_generated
+scratch

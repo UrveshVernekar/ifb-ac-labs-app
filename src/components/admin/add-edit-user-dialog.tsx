@@ -86,8 +86,13 @@ export function AddEditUserDialog({
       setEmail(user.email || "");
       setPhone(user.phone || "");
       setDepartment(user.department || "");
-      setRoleId(user.role_id ? String(user.role_id) : availableRoles[0]?.id ? String(availableRoles[0].id) : "8");
-      setLabId(user.lab_id ? String(user.lab_id) : "1");
+      const foundRoleId = user.role_id
+        ? String(user.role_id)
+        : user.role_code
+        ? String(roles.find((r) => r.role_code === user.role_code)?.id || "")
+        : "";
+      setRoleId(foundRoleId || (availableRoles[0]?.id ? String(availableRoles[0].id) : "8"));
+      setLabId(user.lab_id ? String(user.lab_id) : (labs[0]?.id ? String(labs[0].id) : "1"));
       setActive(user.active === 1 || user.active === true);
       setPassword("");
     } else {
@@ -98,11 +103,11 @@ export function AddEditUserDialog({
       setDepartment("");
       const defaultRole = availableRoles.find((r) => r.role_code === "REQ") || availableRoles[0];
       setRoleId(defaultRole?.id ? String(defaultRole.id) : "8");
-      setLabId("1");
+      setLabId(labs[0]?.id ? String(labs[0].id) : "1");
       setActive(true);
       setPassword(generateSecurePassword());
     }
-  }, [user, isOpen, roles, isCurrentUserSuperAdmin]);
+  }, [user, isOpen, roles, labs, isCurrentUserSuperAdmin]);
 
   const handleGeneratePassword = () => {
     const pwd = generateSecurePassword();
@@ -275,7 +280,14 @@ export function AddEditUserDialog({
           <FormField label="Primary System Role" required>
             <Select value={roleId} onValueChange={(val) => setRoleId(val || "")} disabled={isLocked}>
               <SelectTrigger className="text-xs">
-                <SelectValue placeholder="Select role assignment..." />
+                <SelectValue placeholder="Select role assignment...">
+                  {(val) => {
+                    if (!val) return "Select role assignment...";
+                    const allRoles = roles.length > 0 ? roles : availableRoles;
+                    const matchedRole = allRoles.find((r) => String(r.id) === String(val) || r.role_code === String(val));
+                    return matchedRole ? `${matchedRole.role_name} (${matchedRole.role_code})` : val;
+                  }}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {(isLocked ? roles : availableRoles).map((r) => (
@@ -296,7 +308,13 @@ export function AddEditUserDialog({
           <FormField label="Default Laboratory Assignment">
             <Select value={labId} onValueChange={(val) => setLabId(val || "1")} disabled={isLocked}>
               <SelectTrigger className="text-xs">
-                <SelectValue placeholder="Select primary lab..." />
+                <SelectValue placeholder="Select primary lab...">
+                  {(val) => {
+                    if (!val) return "Select primary lab...";
+                    const matchedLab = labs.find((l) => String(l.id) === String(val) || l.lab_code === String(val));
+                    return matchedLab ? `${matchedLab.lab_code} — ${matchedLab.lab_name}` : val;
+                  }}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {labs.map((l) => (

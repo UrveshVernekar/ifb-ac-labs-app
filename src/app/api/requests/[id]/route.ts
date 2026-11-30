@@ -405,8 +405,8 @@ export async function PATCH(
 
           const approverRoles = [
             { role: 'HOD', id: hodUser[0]?.user_id || 2 },
-            { role: 'RD', id: rdUser[0]?.user_id || 4 },
-            { role: 'LOG', id: logUser[0]?.user_id || 12 },
+            { role: 'RD', id: rdUser[0]?.user_id || 5 },
+            { role: 'LOG', id: logUser[0]?.user_id || 6 },
           ];
 
           for (const ar of approverRoles) {
