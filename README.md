@@ -164,27 +164,6 @@ The portal implements an 8-tier role hierarchy:
 
 ---
 
-## Default Seed Accounts
-
-The system automatically initializes the following production seed accounts in `user_master` and `lab_user_role`:
-
-| User Identity | Employee Code | Work Email | System Role | Password |
-|---|---|---|---|---|
-| **Urvesh Vernekar** | `10010082` | `urvesh_vernekar@ifbglobal.com` | `SUPER_ADMIN` | `Admin@123` |
-| **Gaurav Guleria** | `10007532` | `gaurav_guleria@ifbglobal.com` | `HOD` (QA HOD) | `Ifbgoa123$#` |
-| **Rohit Hadapad** | `10010834` | `rohit_hadapad@ifbglobal.com` | `INC` (Lab Incharge) | `Ifbgoa123$#` |
-| **Sanket Shetkar** | `10008904` | `sanket_shetkar@ifbglobal.com` | `INC` (Lab Incharge) | `Ifbgoa123$#` |
-| **R&D User** | `20000001` | `rnd_user@example.com` | `RD` (R&D Engineer) | `Ifbgoa123$#` |
-| **Logistics User** | `20000002` | `logistics_user@example.com` | `LOG` (Logistics PIC) | `Ifbgoa123$#` |
-| **Lab User** | `20000003` | `lab_user@example.com` | `TECH` (Lab Technician) | `Ifbgoa123$#` |
-| **Inspection User** | `20000004` | `inspection_user@example.com` | `OPR` (Inspection Operator) | `Ifbgoa123$#` |
-| **Requestor User** | `20000005` | `requestor_user@example.com` | `REQ` (Test Requestor) | `Ifbgoa123$#` |
-
-> [!NOTE]
-> All users can authenticate immediately upon initialization. The Super Admin can reset credentials or create additional employees through the **User Management** portal (`/admin`).
-
----
-
 ## Getting Started
 
 ### Prerequisites
@@ -212,10 +191,10 @@ The system automatically initializes the following production seed accounts in `
    Create a `.env` file in the project root:
    ```ini
    PORT=3000
-   DB_HOST=10.0.7.25          # Or localhost / 127.0.0.1
+   DB_HOST=127.0.0.1          # Or localhost
    DB_PORT=3306
-   DB_USER=iotacuser
-   DB_PASSWORD="Iot@2026#$"   # Double quotes preserve special characters
+   DB_USER=username
+   DB_PASSWORD="strong-password"   # Double quotes preserve special characters
    DB_NAME=lab_db
    JWT_SECRET=ifb-ac-labs-super-secret-jwt-key-2026-production-token-hash
    ```
@@ -234,8 +213,8 @@ The project includes an optimized multi-stage `Dockerfile` and `docker-compose.y
 
 #### Deployment Options:
 
-#### Option A: Connected to Centralized Database (e.g. `10.0.7.25`)
-Set `DB_HOST=10.0.7.25` in `.env` and start only the application service:
+#### Option A: Connected to Centralized Database (e.g. `localhost`)
+Set `DB_HOST=localhost` in `.env` and start only the application service:
 ```bash
 # 1. Build the standalone image
 docker compose build app
@@ -262,11 +241,11 @@ All configurable parameters are centralized in `.env` (refer to `.env.example`):
 
 | Variable | Default Value | Description |
 |---|---|---|
-| `PORT` | `3000` | Host port exposed for the web application (e.g. `3000`, `5000`) |
-| `DB_HOST` | `db` / `10.0.7.25` | Hostname or IP of the MySQL database server |
+| `PORT` | `3000` | Host port exposed for the web application (e.g. `3000`) |
+| `DB_HOST` | `db` / `localhost` | Hostname or IP of the MySQL database server |
 | `DB_PORT` | `3306` | MySQL port (standard `3306`) |
-| `DB_USER` | `iotacuser` | MySQL database user |
-| `DB_PASSWORD` | `"Iot@2026#$"` | MySQL password (wrapped in quotes to handle `#` or `$` symbols) |
+| `DB_USER` | `username` | MySQL database user |
+| `DB_PASSWORD` | `"strong-password"` | MySQL password (wrapped in quotes to handle `#` or `$` symbols) |
 | `DB_NAME` | `lab_db` | Application database schema name |
 | `DB_PORT_FORWARD` | `3307` | Host port mapped to the MySQL container (prevents port 3306 conflicts) |
 | `JWT_SECRET` | *(Random 32+ char key)* | Cryptographic secret for signing and verifying JWT session tokens |
