@@ -32,7 +32,10 @@ export async function proxy(req: NextRequest) {
   // 4. If user is authenticated and navigating to /login, redirect to dashboard
   if (pathname === "/login") {
     if (isAuthenticated) {
-      return NextResponse.redirect(new URL("/", req.url));
+      const dashboardUrl = req.nextUrl.clone();
+      dashboardUrl.pathname = "/";
+      dashboardUrl.search = "";
+      return NextResponse.redirect(dashboardUrl);
     }
     return NextResponse.next();
   }
@@ -53,7 +56,8 @@ export async function proxy(req: NextRequest) {
     }
 
     // Page routes redirect to /login with return URL
-    const loginUrl = new URL("/login", req.url);
+    const loginUrl = req.nextUrl.clone();
+    loginUrl.pathname = "/login";
     if (pathname !== "/") {
       loginUrl.searchParams.set("from", pathname);
     }

@@ -49,8 +49,7 @@ function LoginForm() {
       const result = await login(email.trim(), password);
       if (result.success) {
         const from = searchParams.get("from") || "/";
-        router.push(from);
-        router.refresh();
+        window.location.href = from;
       } else {
         setErrorMessage(result.error || "Invalid email or password");
       }
