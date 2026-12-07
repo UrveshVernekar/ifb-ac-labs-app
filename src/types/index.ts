@@ -143,12 +143,16 @@ export interface TestRequest {
   requestor_id: number;
   requestor_name?: string;
   requestor_dept?: string;
+  requestor_email?: string;
+  requestor_phone?: string;
   criticality: Criticality;
   need_by_date?: string;
   submission_type: 'product' | 'part';
   model_id?: number;
   model_code?: string;
   model_name?: string;
+  sample_count?: number;
+  product_make?: string;
   part_name?: string;
   reservation_no?: string;
   reservation_date?: string;
@@ -159,6 +163,7 @@ export interface TestRequest {
   special_instruction?: string;
   standard_ref: string;
   purpose?: string;
+  additional_details?: string;
   full_loaded: 'YES' | 'NO';
   full_loaded_remarks?: string;
   state: RequestState;
@@ -394,8 +399,20 @@ export interface TrendModelOverview {
   } | null;
 }
 
+export interface TestRequestPart {
+  id?: number;
+  request_id?: number;
+  part_no: string;
+  part_name: string;
+  sample_qty: number;
+  is_reserved: 'Yes' | 'No';
+  supplier_name?: string | null;
+  supplier_location?: string | null;
+}
+
 export interface RequestDetail extends TestRequest {
   serials: { id: number; unit_type: 'IDU' | 'ODU' | 'OTHER'; serial_no: string }[];
+  part?: TestRequestPart | null;
   items: (TestRequestItem & {
     test_name: string;
     test_category: string;

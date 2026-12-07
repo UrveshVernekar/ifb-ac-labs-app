@@ -20,7 +20,7 @@ export async function GET(
         tr.*,
         lm.lab_code, lm.lab_name,
         pm.model_code, pm.model_name,
-        req.full_name AS requestor_name, req.department AS requestor_dept, req.email AS requestor_email,
+        req.full_name AS requestor_name, req.department AS requestor_dept, req.email AS requestor_email, req.phone AS requestor_phone,
         rec.full_name AS received_by_name
       FROM test_request tr
       JOIN lab_master lm ON tr.lab_id = lm.id
@@ -41,6 +41,12 @@ export async function GET(
     // 2. Fetch serials
     const serials = await query<any[]>(
       `SELECT id, unit_type, serial_no FROM test_request_serial WHERE request_id = ? AND active = 1 ORDER BY id ASC`,
+      [requestId]
+    );
+
+    // 2b. Fetch part details (if part submission)
+    const partRows = await query<any[]>(
+      `SELECT id, part_no, part_name, sample_qty, is_reserved, supplier_name, supplier_location FROM test_request_part WHERE request_id = ? AND active = 1 LIMIT 1`,
       [requestId]
     );
 
@@ -244,6 +250,7 @@ export async function GET(
     return NextResponse.json({
       ...testReq,
       serials,
+      part: partRows[0] || null,
       items,
       approvals,
       ncrs,
@@ -317,42 +324,70 @@ export async function PATCH(
 
       const {
         model_id,
+        sample_count,
+        product_make,
         criticality,
         need_by_date,
         submission_type,
         event_type,
+        event_other,
         purpose,
+        additional_details,
         change_desc,
+        special_instruction,
+        standard_ref,
         reservation_no,
+        reservation_date,
+        sample_posting,
         full_loaded,
+        full_loaded_remarks,
         serials,
+        part,
         tests: testItems,
       } = body;
 
       // 1. Update fields if provided
       await query(
         `UPDATE test_request 
-         SET model_id = COALESCE(?, model_id),
+         SET model_id = ?,
+             sample_count = COALESCE(?, sample_count),
+             product_make = COALESCE(?, product_make),
              criticality = COALESCE(?, criticality),
              need_by_date = COALESCE(?, need_by_date),
              submission_type = COALESCE(?, submission_type),
              event_type = COALESCE(?, event_type),
+             event_other = ?,
              purpose = COALESCE(?, purpose),
-             change_desc = COALESCE(?, change_desc),
-             reservation_no = COALESCE(?, reservation_no),
+             additional_details = ?,
+             change_desc = ?,
+             special_instruction = ?,
+             standard_ref = COALESCE(?, standard_ref),
+             reservation_no = ?,
+             reservation_date = ?,
+             sample_posting = ?,
              full_loaded = COALESCE(?, full_loaded),
+             full_loaded_remarks = ?,
              updated_by = ?, updated_at = NOW()
          WHERE id = ?`,
         [
           model_id ? Number(model_id) : null,
+          sample_count ? Math.max(1, Number(sample_count)) : null,
+          product_make?.trim() || null,
           criticality || null,
           need_by_date || null,
           submission_type || null,
           event_type || null,
+          event_other?.trim() || null,
           purpose || null,
-          change_desc || null,
-          reservation_no || null,
+          additional_details?.trim() || null,
+          change_desc?.trim() || null,
+          special_instruction?.trim() || null,
+          standard_ref?.trim() || null,
+          reservation_no?.trim() || null,
+          reservation_date || null,
+          sample_posting?.trim() || null,
           full_loaded || null,
+          full_loaded_remarks?.trim() || null,
           userId,
           requestId,
         ]
@@ -369,6 +404,26 @@ export async function PATCH(
             );
           }
         }
+      }
+
+      // 2b. Replace or clear part details
+      await query(`DELETE FROM test_request_part WHERE request_id = ?`, [requestId]);
+      if ((submission_type || req.submission_type) === 'part' && part && (part.part_no?.trim() || part.part_name?.trim())) {
+        await query(
+          `INSERT INTO test_request_part (
+            request_id, part_no, part_name, sample_qty, is_reserved, supplier_name, supplier_location, created_by
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            requestId,
+            part.part_no?.trim() || '',
+            part.part_name?.trim() || '',
+            Math.max(0, Number(part.sample_qty) || 1),
+            part.is_reserved === 'Yes' ? 'Yes' : 'No',
+            part.supplier_name?.trim() || null,
+            part.supplier_location?.trim() || null,
+            userId,
+          ]
+        );
       }
 
       // 3. If tests provided, replace items

@@ -164,14 +164,19 @@ export function ApprovalDrawer({
   }, [uniqueItems]);
 
   // Determine if there is a pending approval record and if user can evaluate it
+  const currentReqState = details?.state || request?.state;
+  const isApprovableState = !currentReqState || ["PENDING", "REAPPROVAL", "REPORT_PENDING"].includes(currentReqState);
+
   const pendingApproval = useMemo(() => {
+    if (!isApprovableState) return null;
     if (approval && (approval.approval_id || approval.decision === "pending")) {
       return approval;
     }
     return details?.approvals?.find((a: any) => a.decision === "pending") || null;
-  }, [approval, details?.approvals]);
+  }, [isApprovableState, approval, details?.approvals]);
 
   const canApprove = Boolean(
+    isApprovableState &&
     pendingApproval &&
     (effectiveRole === "SUPER_ADMIN" || effectiveRole === pendingApproval.role_code)
   );
@@ -284,15 +289,15 @@ export function ApprovalDrawer({
     details?.criticality ||
     "Medium";
   const state = details?.state || request?.state || (pendingApproval ? "PENDING" : "APPROVED");
+  console.log("STATE", state);
 
   const drawerContent = (
     <>
       {/* Full-Viewport Backdrop - Reduced subtle blur intensity */}
       <div
         onClick={onClose}
-        className={`fixed inset-0 z-[100] bg-black/30 dark:bg-black/50 backdrop-blur-[3px] transition-opacity duration-300 ease-in-out ${
-          animateIn ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
-        }`}
+        className={`fixed inset-0 z-[100] bg-black/30 dark:bg-black/50 backdrop-blur-[3px] transition-opacity duration-300 ease-in-out ${animateIn ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
+          }`}
         aria-hidden="true"
       />
 
@@ -344,27 +349,32 @@ export function ApprovalDrawer({
                   <span className="h-1.5 w-1.5 rounded-full bg-amber-600 dark:bg-amber-400" />
                   Pending approval — {roleCode}
                 </span>
+              ) : state === "REJECTED" ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-900 dark:bg-red-950/70 dark:text-red-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-red-600 dark:bg-red-400" />
+                  {state}
+                </span>
               ) : (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-900 dark:bg-emerald-950/70 dark:text-emerald-300">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-red-400" />
                   {state}
                 </span>
               )}
 
               <span
                 className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium ${criticality === "High"
-                    ? "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300"
-                    : criticality === "Medium"
-                      ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                      : "bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-300"
+                  ? "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300"
+                  : criticality === "Medium"
+                    ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                    : "bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-300"
                   }`}
               >
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${criticality === "High"
-                      ? "bg-red-600"
-                      : criticality === "Medium"
-                        ? "bg-amber-600"
-                        : "bg-slate-500"
+                    ? "bg-red-600"
+                    : criticality === "Medium"
+                      ? "bg-amber-600"
+                      : "bg-slate-500"
                     }`}
                 />
                 {criticality}
@@ -477,8 +487,8 @@ export function ApprovalDrawer({
                               {t.decision && (
                                 <span
                                   className={`text-[10px] px-1.5 py-0.2 rounded font-bold ${t.decision === "OK"
-                                      ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                                      : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
+                                    ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                                    : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
                                     }`}
                                 >
                                   {t.decision}
@@ -530,10 +540,10 @@ export function ApprovalDrawer({
                       <div key={idx} className="flex items-start gap-2 text-xs">
                         <span
                           className={`h-2 w-2 rounded-full mt-1 shrink-0 ${isApproved
-                              ? "bg-emerald-500"
-                              : isRejected
-                                ? "bg-rose-500"
-                                : "bg-blue-500"
+                            ? "bg-emerald-500"
+                            : isRejected
+                              ? "bg-rose-500"
+                              : "bg-blue-500"
                             }`}
                         />
                         <div className="flex-1 min-w-0">
@@ -701,9 +711,8 @@ export function ApprovalDrawer({
         onOpenChange={(open) => !open && setActionType(null)}
         onClose={() => setActionType(null)}
         title={`Approve Requisition: ${requestNo}`}
-        message={`Are you sure you want to approve this test request for ${
-          details?.model_name || approval?.model_name
-        }? It will advance to the next workflow stage.`}
+        message={`Are you sure you want to approve this test request for ${details?.model_name || approval?.model_name
+          }? It will advance to the next workflow stage.`}
         confirmText="Confirm Approval"
         variant="default"
         isLoading={submitting}
@@ -715,9 +724,8 @@ export function ApprovalDrawer({
         <AppDialog
           open={Boolean(actionType)}
           onClose={() => setActionType(null)}
-          title={`${
-            actionType === "return" ? "Return Request for Revision" : "Reject Requisition"
-          }: ${requestNo}`}
+          title={`${actionType === "return" ? "Return Request for Revision" : "Reject Requisition"
+            }: ${requestNo}`}
           description="Provide detailed feedback and mandatory remarks for the engineering requestor."
           size="md"
           primaryActionLabel={actionType === "return" ? "Return with Remarks" : "Confirm Rejection"}
@@ -730,9 +738,8 @@ export function ApprovalDrawer({
               Reviewer Justification Comments <span className="text-destructive">*</span>
             </label>
             <Textarea
-              placeholder={`Enter specific reasons for ${
-                actionType === "return" ? "returning" : "rejecting"
-              } this requisition...`}
+              placeholder={`Enter specific reasons for ${actionType === "return" ? "returning" : "rejecting"
+                } this requisition...`}
               value={comment}
               onChange={(e) => setComment(e.target.value)}
               className="text-xs min-h-[90px]"

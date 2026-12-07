@@ -39,15 +39,35 @@ function RaiseRequestContent() {
   // Form State
   const [submissionType, setSubmissionType] = useState<"product" | "part">("product");
   const [modelId, setModelId] = useState<string>("");
-  const [iduSerial, setIduSerial] = useState<string>("");
-  const [oduSerial, setOduSerial] = useState<string>("");
+  const [sampleCount, setSampleCount] = useState<number>(1);
+  const [sampleSerials, setSampleSerials] = useState<Array<{ idu: string; odu: string }>>([
+    { idu: "", odu: "" },
+  ]);
+  const [productMake, setProductMake] = useState<string>("IFB");
+  const [reservationNo, setReservationNo] = useState<string>("");
+  const [reservationDate, setReservationDate] = useState<string>("");
+  const [samplePosting, setSamplePosting] = useState<string>("");
+
+  // Part Submission State
+  const [partNo, setPartNo] = useState<string>("");
+  const [partName, setPartName] = useState<string>("");
+  const [partSamples, setPartSamples] = useState<number>(1);
+  const [partReserved, setPartReserved] = useState<"Yes" | "No">("No");
+  const [supplierName, setSupplierName] = useState<string>("");
+  const [supplierLocation, setSupplierLocation] = useState<string>("");
+
+  // Common / Mandatory / Additional State
   const [criticality, setCriticality] = useState<string>("Medium");
   const [needByDate, setNeedByDate] = useState<string>("");
   const [eventType, setEventType] = useState<string>("DV (Design)");
+  const [eventOther, setEventOther] = useState<string>("");
+  const [standardRef, setStandardRef] = useState<string>("IFB Standard");
   const [purpose, setPurpose] = useState<string>("");
+  const [additionalDetails, setAdditionalDetails] = useState<string>("");
   const [changeDesc, setChangeDesc] = useState<string>("");
-  const [reservationNo, setReservationNo] = useState<string>("");
+  const [specialInstruction, setSpecialInstruction] = useState<string>("");
   const [fullLoaded, setFullLoaded] = useState<"YES" | "NO">("YES");
+  const [fullLoadedRemarks, setFullLoadedRemarks] = useState<string>("");
 
   // Selected Tests State: Map of test_id -> { selected: boolean, ikit_length: string }
   const [selectedTests, setSelectedTests] = useState<Record<number, { selected: boolean; ikit_length: string }>>({});
@@ -95,19 +115,46 @@ function RaiseRequestContent() {
           setDraftNo(d.request_no);
           if (d.submission_type) setSubmissionType(d.submission_type);
           if (d.model_id) setModelId(String(d.model_id));
+          if (d.product_make) setProductMake(d.product_make);
           if (d.criticality) setCriticality(d.criticality);
           if (d.need_by_date) setNeedByDate(d.need_by_date.slice(0, 10));
           if (d.event_type) setEventType(d.event_type);
+          if (d.event_other) setEventOther(d.event_other);
+          if (d.standard_ref) setStandardRef(d.standard_ref);
           if (d.purpose) setPurpose(d.purpose);
+          if (d.additional_details) setAdditionalDetails(d.additional_details);
           if (d.change_desc) setChangeDesc(d.change_desc);
+          if (d.special_instruction) setSpecialInstruction(d.special_instruction);
           if (d.reservation_no) setReservationNo(d.reservation_no);
+          if (d.reservation_date) setReservationDate(d.reservation_date.slice(0, 10));
+          if (d.sample_posting) setSamplePosting(d.sample_posting);
           if (d.full_loaded) setFullLoaded(d.full_loaded);
+          if (d.full_loaded_remarks) setFullLoadedRemarks(d.full_loaded_remarks);
+
+          if (d.part) {
+            if (d.part.part_no) setPartNo(d.part.part_no);
+            if (d.part.part_name) setPartName(d.part.part_name);
+            if (d.part.sample_qty) setPartSamples(Number(d.part.sample_qty) || 1);
+            if (d.part.is_reserved) setPartReserved(d.part.is_reserved === "Yes" ? "Yes" : "No");
+            if (d.part.supplier_name) setSupplierName(d.part.supplier_name);
+            if (d.part.supplier_location) setSupplierLocation(d.part.supplier_location);
+          }
 
           if (Array.isArray(d.serials) && d.serials.length > 0) {
-            const idu = d.serials.find((s: any) => s.unit_type === "IDU");
-            const odu = d.serials.find((s: any) => s.unit_type === "ODU");
-            if (idu?.serial_no) setIduSerial(idu.serial_no);
-            if (odu?.serial_no) setOduSerial(odu.serial_no);
+            const idus = d.serials.filter((s: any) => s.unit_type === "IDU").map((s: any) => s.serial_no || "");
+            const odus = d.serials.filter((s: any) => s.unit_type === "ODU").map((s: any) => s.serial_no || "");
+            const count = Math.max(Number(d.sample_count) || 1, idus.length, odus.length, 1);
+            setSampleCount(count);
+            setSampleSerials(
+              Array.from({ length: count }, (_, idx) => ({
+                idu: idus[idx] || "",
+                odu: odus[idx] || "",
+              }))
+            );
+          } else if (d.sample_count) {
+            const count = Math.max(1, Number(d.sample_count) || 1);
+            setSampleCount(count);
+            setSampleSerials(Array.from({ length: count }, () => ({ idu: "", odu: "" })));
           }
 
           if (Array.isArray(d.items) && d.items.length > 0) {
@@ -207,10 +254,39 @@ function RaiseRequestContent() {
     }));
   };
 
+  const handleSampleCountChange = (rawVal: string) => {
+    const parsed = Math.min(10, Math.max(1, Number(rawVal) || 1));
+    setSampleCount(parsed);
+    setSampleSerials((prev) => {
+      if (parsed === prev.length) return prev;
+      if (parsed > prev.length) {
+        return [
+          ...prev,
+          ...Array.from({ length: parsed - prev.length }, () => ({ idu: "", odu: "" })),
+        ];
+      }
+      return prev.slice(0, parsed);
+    });
+  };
+
+  const handleSampleSerialChange = (index: number, unit: "idu" | "odu", value: string) => {
+    setSampleSerials((prev) =>
+      prev.map((row, idx) => (idx === index ? { ...row, [unit]: value } : row))
+    );
+  };
+
   const validate = () => {
     const newErrors: Record<string, string> = {};
-    if (!modelId) newErrors.modelId = "Please select a product model";
+    if (submissionType === "product") {
+      if (!modelId) newErrors.modelId = "Please select a product model";
+    } else {
+      if (!partNo.trim()) newErrors.partNo = "Part number is required";
+      if (!partName.trim()) newErrors.partName = "Part name is required";
+    }
     if (!purpose.trim()) newErrors.purpose = "Requisition purpose is required";
+    if (eventType === "Others" && !eventOther.trim()) {
+      newErrors.eventOther = "Please specify the test event";
+    }
     if (Object.keys(selectedTests).length === 0) {
       newErrors.tests = "Please select at least one test to perform";
     }
@@ -230,9 +306,25 @@ function RaiseRequestContent() {
 
     setLoading(true);
     try {
-      const serials = [];
-      if (iduSerial.trim()) serials.push({ unit_type: "IDU", serial_no: iduSerial.trim() });
-      if (oduSerial.trim()) serials.push({ unit_type: "ODU", serial_no: oduSerial.trim() });
+      const serials: Array<{ unit_type: "IDU" | "ODU"; serial_no: string }> = [];
+      if (submissionType === "product") {
+        sampleSerials.forEach((pair) => {
+          if (pair.idu.trim()) serials.push({ unit_type: "IDU", serial_no: pair.idu.trim() });
+          if (pair.odu.trim()) serials.push({ unit_type: "ODU", serial_no: pair.odu.trim() });
+        });
+      }
+
+      const partPayload =
+        submissionType === "part"
+          ? {
+              part_no: partNo.trim(),
+              part_name: partName.trim(),
+              sample_qty: partSamples,
+              is_reserved: partReserved,
+              supplier_name: supplierName.trim() || null,
+              supplier_location: supplierLocation.trim() || null,
+            }
+          : null;
 
       const testItems = Object.entries(selectedTests).map(([tid, val]) => ({
         test_id: Number(tid),
@@ -246,13 +338,23 @@ function RaiseRequestContent() {
           criticality,
           need_by_date: needByDate || null,
           submission_type: submissionType,
-          model_id: Number(modelId),
-          reservation_no: reservationNo || null,
+          model_id: submissionType === "product" && modelId ? Number(modelId) : null,
+          sample_count: submissionType === "product" ? sampleCount : partSamples,
+          product_make: productMake.trim() || "IFB",
+          reservation_no: reservationNo.trim() || null,
+          reservation_date: reservationDate || null,
+          sample_posting: samplePosting.trim() || null,
           event_type: eventType,
-          change_desc: changeDesc || null,
-          purpose,
+          event_other: eventType === "Others" ? eventOther.trim() || null : null,
+          standard_ref: standardRef.trim() || "IFB Standard",
+          change_desc: changeDesc.trim() || null,
+          special_instruction: specialInstruction.trim() || null,
+          purpose: purpose.trim(),
+          additional_details: additionalDetails.trim() || null,
           full_loaded: fullLoaded,
+          full_loaded_remarks: fullLoadedRemarks.trim() || null,
           serials,
+          part: partPayload,
           tests: testItems,
         };
 
@@ -283,14 +385,24 @@ function RaiseRequestContent() {
           criticality,
           need_by_date: needByDate || null,
           submission_type: submissionType,
-          model_id: Number(modelId),
-          reservation_no: reservationNo || null,
+          model_id: submissionType === "product" && modelId ? Number(modelId) : null,
+          sample_count: submissionType === "product" ? sampleCount : partSamples,
+          product_make: productMake.trim() || "IFB",
+          reservation_no: reservationNo.trim() || null,
+          reservation_date: reservationDate || null,
+          sample_posting: samplePosting.trim() || null,
           event_type: eventType,
-          change_desc: changeDesc || null,
-          purpose,
+          event_other: eventType === "Others" ? eventOther.trim() || null : null,
+          standard_ref: standardRef.trim() || "IFB Standard",
+          change_desc: changeDesc.trim() || null,
+          special_instruction: specialInstruction.trim() || null,
+          purpose: purpose.trim(),
+          additional_details: additionalDetails.trim() || null,
           full_loaded: fullLoaded,
+          full_loaded_remarks: fullLoadedRemarks.trim() || null,
           is_draft: isDraft,
           serials,
+          part: partPayload,
           tests: testItems,
         };
 
@@ -370,37 +482,43 @@ function RaiseRequestContent() {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {/* Left 2 Cols: Form Inputs */}
         <div className="md:col-span-2 space-y-6">
-          {/* Card 1: Requisition Overview & Product */}
+          {/* Card 1: Requisition Overview & Product / Part Identification */}
           <Card className="border shadow-2xs">
-            <CardHeader className="p-4 border-b bg-muted/20">
-              <CardTitle className="text-sm font-semibold">1. Product & Unit Identification</CardTitle>
-              <CardDescription className="text-xs">
-                Select product model and enter sample serial numbers
-              </CardDescription>
+            <CardHeader className="p-4 border-b bg-muted/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <CardTitle className="text-sm font-semibold">1. Requisition & Sample Identification</CardTitle>
+                <CardDescription className="text-xs">
+                  Choose submission type and enter model/part details and sample serial numbers
+                </CardDescription>
+              </div>
+              <div className="inline-flex rounded-lg border bg-background p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setSubmissionType("product")}
+                  className={`px-3 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                    submissionType === "product"
+                      ? "bg-primary text-primary-foreground shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Product (Model)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSubmissionType("part")}
+                  className={`px-3 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                    submissionType === "part"
+                      ? "bg-primary text-primary-foreground shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Part
+                </button>
+              </div>
             </CardHeader>
-            <CardContent className="p-4 space-y-4">
+            <CardContent className="p-4 space-y-5">
+              {/* Top Row: Criticality & Need-By Date */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <FormField label="Product Model" required error={errors.modelId}>
-                  <Select value={modelId} onValueChange={(v) => setModelId(v || "")}>
-                    <SelectTrigger className="h-9 text-xs">
-                      <SelectValue placeholder="Select Model...">
-                        {(val) => {
-                          if (!val) return "Select Model...";
-                          const m = models.find((item) => String(item.id) === String(val));
-                          return m ? `${m.model_name} (${m.model_code})` : val;
-                        }}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {models.map((m) => (
-                        <SelectItem key={m.id} value={String(m.id)} className="text-xs">
-                          {m.model_name} ({m.model_code})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </FormField>
-
                 <FormField label="Requisition Criticality" required>
                   <Select value={criticality} onValueChange={(v) => setCriticality(v || "Medium")}>
                     <SelectTrigger className="h-9 text-xs">
@@ -414,37 +532,6 @@ function RaiseRequestContent() {
                     </SelectContent>
                   </Select>
                 </FormField>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <FormField label="IDU Serial Number" description="Indoor unit barcode/serial">
-                  <Input
-                    placeholder="e.g. IN2401829"
-                    value={iduSerial}
-                    onChange={(e) => setIduSerial(e.target.value)}
-                    className="h-9 text-xs"
-                  />
-                </FormField>
-
-                <FormField label="ODU Serial Number" description="Outdoor unit barcode/serial">
-                  <Input
-                    placeholder="e.g. OU5104921"
-                    value={oduSerial}
-                    onChange={(e) => setOduSerial(e.target.value)}
-                    className="h-9 text-xs"
-                  />
-                </FormField>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <FormField label="Warehouse Reservation No." description="Store reservation voucher">
-                  <Input
-                    placeholder="e.g. UR-7492"
-                    value={reservationNo}
-                    onChange={(e) => setReservationNo(e.target.value)}
-                    className="h-9 text-xs"
-                  />
-                </FormField>
 
                 <FormField label="Target Delivery Date (Need-By)">
                   <Input
@@ -455,47 +542,320 @@ function RaiseRequestContent() {
                   />
                 </FormField>
               </div>
+
+              {submissionType === "product" ? (
+                <div className="space-y-4 pt-2 border-t">
+                  <div className="text-xs font-semibold text-foreground uppercase tracking-wider">
+                    A. Model Details (Product Submission)
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <FormField label="Product Model" required error={errors.modelId} className="sm:col-span-2">
+                      <Select value={modelId} onValueChange={(v) => setModelId(v || "")}>
+                        <SelectTrigger className="h-9 text-xs">
+                          <SelectValue placeholder="Select Model...">
+                            {(val) => {
+                              if (!val) return "Select Model...";
+                              const m = models.find((item) => String(item.id) === String(val));
+                              return m ? `${m.model_name} (${m.model_code})` : val;
+                            }}
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {models.map((m) => (
+                            <SelectItem key={m.id} value={String(m.id)} className="text-xs">
+                              {m.model_name} ({m.model_code})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </FormField>
+
+                    <FormField label="Sample Count" description="Sets of IDU + ODU">
+                      <Input
+                        type="number"
+                        min={1}
+                        max={10}
+                        value={sampleCount}
+                        onChange={(e) => handleSampleCountChange(e.target.value)}
+                        className="h-9 text-xs font-mono"
+                      />
+                    </FormField>
+                  </div>
+
+                  {/* Dynamic Paired IDU / ODU Serial Numbers */}
+                  <div className="space-y-2.5 rounded-lg border bg-muted/20 p-3">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-foreground">
+                        Sample Serial Numbers ({sampleCount} {sampleCount === 1 ? "set" : "sets"} · {sampleCount * 2} units total)
+                      </span>
+                      <span className="text-muted-foreground">Enter IDU & ODU serial per sample</span>
+                    </div>
+                    <div className="space-y-2">
+                      {sampleSerials.map((pair, idx) => (
+                        <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+                          <div className="sm:col-span-2 text-[11px] font-semibold text-muted-foreground font-mono">
+                            Sample #{idx + 1}
+                          </div>
+                          <div className="sm:col-span-5">
+                            <Input
+                              placeholder={`IDU Serial #${idx + 1} (e.g. IN2401829)`}
+                              value={pair.idu}
+                              onChange={(e) => handleSampleSerialChange(idx, "idu", e.target.value)}
+                              className="h-8 text-xs font-mono bg-background"
+                            />
+                          </div>
+                          <div className="sm:col-span-5">
+                            <Input
+                              placeholder={`ODU Serial #${idx + 1} (e.g. OU5104921)`}
+                              value={pair.odu}
+                              onChange={(e) => handleSampleSerialChange(idx, "odu", e.target.value)}
+                              className="h-8 text-xs font-mono bg-background"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <FormField label="Product Make">
+                      <Input
+                        placeholder="e.g. IFB"
+                        value={productMake}
+                        onChange={(e) => setProductMake(e.target.value)}
+                        className="h-9 text-xs"
+                      />
+                    </FormField>
+
+                    <FormField label="Unit Reservation No." description="Store reservation voucher">
+                      <Input
+                        placeholder="e.g. UR-7492"
+                        value={reservationNo}
+                        onChange={(e) => setReservationNo(e.target.value)}
+                        className="h-9 text-xs"
+                      />
+                    </FormField>
+
+                    <FormField label="Reservation Date">
+                      <Input
+                        type="date"
+                        value={reservationDate}
+                        onChange={(e) => setReservationDate(e.target.value)}
+                        className="h-9 text-xs"
+                      />
+                    </FormField>
+
+                    <FormField label="Posting Details" description="Warehouse / store posting reference">
+                      <Input
+                        placeholder="e.g. Stores Bay 3 / SAP Doc No."
+                        value={samplePosting}
+                        onChange={(e) => setSamplePosting(e.target.value)}
+                        className="h-9 text-xs"
+                      />
+                    </FormField>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-4 pt-2 border-t">
+                  <div className="text-xs font-semibold text-foreground uppercase tracking-wider">
+                    B. Part Details (Part Submission)
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <FormField label="Part No." required error={errors.partNo}>
+                      <Input
+                        placeholder="e.g. PT-44210"
+                        value={partNo}
+                        onChange={(e) => setPartNo(e.target.value)}
+                        className="h-9 text-xs font-mono"
+                      />
+                    </FormField>
+
+                    <FormField label="Part Name" required error={errors.partName}>
+                      <Input
+                        placeholder="e.g. BLDC Fan Motor"
+                        value={partName}
+                        onChange={(e) => setPartName(e.target.value)}
+                        className="h-9 text-xs"
+                      />
+                    </FormField>
+
+                    <FormField label="Sample Count (No. of Samples)">
+                      <Input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={partSamples}
+                        onChange={(e) => setPartSamples(Math.max(1, Number(e.target.value) || 1))}
+                        className="h-9 text-xs font-mono"
+                      />
+                    </FormField>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <FormField label="Part Reservation Done">
+                      <Select value={partReserved} onValueChange={(v) => setPartReserved((v as "Yes" | "No") || "No")}>
+                        <SelectTrigger className="h-9 text-xs">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="Yes" className="text-xs">Yes</SelectItem>
+                          <SelectItem value="No" className="text-xs">No</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </FormField>
+
+                    <FormField label="Supplier Name">
+                      <Input
+                        placeholder="e.g. Nidec / Panasonic"
+                        value={supplierName}
+                        onChange={(e) => setSupplierName(e.target.value)}
+                        className="h-9 text-xs"
+                      />
+                    </FormField>
+
+                    <FormField label="Supplier Mfg Location">
+                      <Input
+                        placeholder="e.g. Pune / Thailand"
+                        value={supplierLocation}
+                        onChange={(e) => setSupplierLocation(e.target.value)}
+                        className="h-9 text-xs"
+                      />
+                    </FormField>
+                  </div>
+                </div>
+              )}
+
+              {/* C. Requestor Details (Auto-filled) */}
+              <div className="pt-3 border-t">
+                <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
+                  C. Requestor Details (Auto-filled)
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 rounded-lg border bg-muted/20 p-3 text-xs">
+                  <div>
+                    <div className="text-[10px] text-muted-foreground">Name</div>
+                    <div className="font-semibold text-foreground truncate">{user?.full_name || "—"}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-muted-foreground">Department</div>
+                    <div className="font-medium text-foreground truncate">{user?.department || "—"}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-muted-foreground">Email</div>
+                    <div className="font-medium text-foreground truncate" title={user?.email}>{user?.email || "—"}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-muted-foreground">Phone</div>
+                    <div className="font-medium text-foreground font-mono truncate">{user?.phone || "—"}</div>
+                  </div>
+                </div>
+              </div>
             </CardContent>
           </Card>
 
-          {/* Card 2: Engineering Context & Purpose */}
+          {/* Card 2: Engineering Context, Mandatory & Additional Details */}
           <Card className="border shadow-2xs">
             <CardHeader className="p-4 border-b bg-muted/20">
-              <CardTitle className="text-sm font-semibold">2. Purpose & Engineering Context</CardTitle>
+              <CardTitle className="text-sm font-semibold">2. Mandatory & Additional Details</CardTitle>
             </CardHeader>
             <CardContent className="p-4 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <FormField label="Development Event" required>
+                <FormField label="Test Event" required>
                   <Select value={eventType} onValueChange={(v) => setEventType(v || "DV (Design)")}>
                     <SelectTrigger className="h-9 text-xs">
                       <SelectValue placeholder="Select Event...">
                         {(val) => {
                           const map: Record<string, string> = {
-                            CI: "CI (Continuous Improvement)",
                             "DV (Design)": "DV (Design Validation)",
-                            PV: "PV (Production Validation)",
+                            "PV / PP (Pilot)": "PV / PP (Pilot)",
+                            "Mass Production": "Mass Production",
+                            "Field Issue": "Field Issue",
                             "Design Change (ECN)": "Design Change (ECN)",
                             "Alternate Supplier": "Alternate Supplier",
+                            CI: "CI (Continuous Improvement)",
                             Routine: "Routine Audit",
-                            Other: "Other",
+                            Others: "Others",
                           };
                           return map[val] || val;
                         }}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="CI" className="text-xs">CI (Continuous Improvement)</SelectItem>
                       <SelectItem value="DV (Design)" className="text-xs">DV (Design Validation)</SelectItem>
-                      <SelectItem value="PV" className="text-xs">PV (Production Validation)</SelectItem>
+                      <SelectItem value="PV / PP (Pilot)" className="text-xs">PV / PP (Pilot)</SelectItem>
+                      <SelectItem value="Mass Production" className="text-xs">Mass Production</SelectItem>
+                      <SelectItem value="Field Issue" className="text-xs">Field Issue</SelectItem>
                       <SelectItem value="Design Change (ECN)" className="text-xs">Design Change (ECN)</SelectItem>
                       <SelectItem value="Alternate Supplier" className="text-xs">Alternate Supplier</SelectItem>
+                      <SelectItem value="CI" className="text-xs">CI (Continuous Improvement)</SelectItem>
                       <SelectItem value="Routine" className="text-xs">Routine Audit</SelectItem>
-                      <SelectItem value="Other" className="text-xs">Other</SelectItem>
+                      <SelectItem value="Others" className="text-xs">Others</SelectItem>
                     </SelectContent>
                   </Select>
                 </FormField>
 
-                <FormField label="Full Loaded Sample">
+                <FormField label="Test Standard">
+                  <Input
+                    placeholder="e.g. IFB Standard / IS 1391"
+                    value={standardRef}
+                    onChange={(e) => setStandardRef(e.target.value)}
+                    className="h-9 text-xs"
+                  />
+                </FormField>
+              </div>
+
+              {eventType === "Others" && (
+                <FormField label="Specify Other Event" required error={errors.eventOther}>
+                  <Input
+                    placeholder="Please specify the test event..."
+                    value={eventOther}
+                    onChange={(e) => setEventOther(e.target.value)}
+                    className="h-9 text-xs"
+                  />
+                </FormField>
+              )}
+
+              <FormField label="Test Purpose" required error={errors.purpose}>
+                <Input
+                  placeholder="e.g. Design validation of new 1.5 T platform with ECN-118 condenser"
+                  value={purpose}
+                  onChange={(e) => setPurpose(e.target.value)}
+                  className="h-9 text-xs"
+                />
+              </FormField>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <FormField label="Changes / Modification Done (if any)" description="Details of modified components or software">
+                  <Textarea
+                    placeholder="Describe ECN modifications, new supplier parts, or structural changes..."
+                    value={changeDesc}
+                    onChange={(e) => setChangeDesc(e.target.value)}
+                    className="text-xs min-h-[70px]"
+                  />
+                </FormField>
+
+                <FormField label="Special Request" description="Special chamber conditions or handling instructions">
+                  <Textarea
+                    placeholder="Any special test setup, voltage, or instrumentation instructions..."
+                    value={specialInstruction}
+                    onChange={(e) => setSpecialInstruction(e.target.value)}
+                    className="text-xs min-h-[70px]"
+                  />
+                </FormField>
+              </div>
+
+              <FormField label="Additional Details" description="Any extra context for DQA / Logistics">
+                <Textarea
+                  placeholder="Additional notes or reference documents..."
+                  value={additionalDetails}
+                  onChange={(e) => setAdditionalDetails(e.target.value)}
+                  className="text-xs min-h-[60px]"
+                />
+              </FormField>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t">
+                <FormField label="Full Loaded Model Submitted for DV">
                   <Select value={fullLoaded} onValueChange={(v) => setFullLoaded((v as "YES" | "NO") || "YES")}>
                     <SelectTrigger className="h-9 text-xs">
                       <SelectValue>
@@ -508,25 +868,16 @@ function RaiseRequestContent() {
                     </SelectContent>
                   </Select>
                 </FormField>
+
+                <FormField label="Full Loaded Remarks" className="sm:col-span-2">
+                  <Input
+                    placeholder="Remarks if any (e.g. missing remote, pilot PCB)..."
+                    value={fullLoadedRemarks}
+                    onChange={(e) => setFullLoadedRemarks(e.target.value)}
+                    className="h-9 text-xs"
+                  />
+                </FormField>
               </div>
-
-              <FormField label="Requisition Purpose" required error={errors.purpose}>
-                <Input
-                  placeholder="e.g. Design validation of new 1.5 T platform with ECN-118 condenser"
-                  value={purpose}
-                  onChange={(e) => setPurpose(e.target.value)}
-                  className="h-9 text-xs"
-                />
-              </FormField>
-
-              <FormField label="Engineering Changes Description" description="Details of modified components or software">
-                <Textarea
-                  placeholder="Describe ECN modifications, new supplier parts, or structural changes..."
-                  value={changeDesc}
-                  onChange={(e) => setChangeDesc(e.target.value)}
-                  className="text-xs min-h-[70px]"
-                />
-              </FormField>
             </CardContent>
           </Card>
 
@@ -709,9 +1060,28 @@ function RaiseRequestContent() {
                   <span className="font-semibold text-foreground">{activeLab?.lab_code}</span>
                 </div>
                 <div className="flex justify-between py-1 border-b">
-                  <span className="text-muted-foreground">Product Model:</span>
-                  <span className="font-semibold text-foreground truncate max-w-[140px] text-right" title={models.find((m) => String(m.id) === String(modelId))?.model_name}>
-                    {models.find((m) => String(m.id) === String(modelId))?.model_name || "—"}
+                  <span className="text-muted-foreground">Submission Type:</span>
+                  <span className="font-semibold text-foreground capitalize">{submissionType}</span>
+                </div>
+                <div className="flex justify-between py-1 border-b">
+                  <span className="text-muted-foreground">{submissionType === "product" ? "Product Model:" : "Part:"}</span>
+                  <span
+                    className="font-semibold text-foreground truncate max-w-[140px] text-right"
+                    title={
+                      submissionType === "product"
+                        ? models.find((m) => String(m.id) === String(modelId))?.model_name
+                        : partName || partNo
+                    }
+                  >
+                    {submissionType === "product"
+                      ? models.find((m) => String(m.id) === String(modelId))?.model_name || "—"
+                      : partName || partNo || "—"}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1 border-b">
+                  <span className="text-muted-foreground">Sample Count:</span>
+                  <span className="font-semibold text-foreground font-mono">
+                    {submissionType === "product" ? `${sampleCount} (${sampleCount * 2} units)` : partSamples}
                   </span>
                 </div>
                 <div className="flex justify-between py-1 border-b">
