@@ -1,15 +1,34 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { parseIstDate, toIstSqlDatetime } from '@/lib/date';
 
-function toSqlDatetime(date: Date): string {
-  const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
-  const y = date.getFullYear();
-  const m = pad(date.getMonth() + 1);
-  const d = pad(date.getDate());
-  const hh = pad(date.getHours());
-  const mm = pad(date.getMinutes());
-  const ss = pad(date.getSeconds());
-  return `${y}-${m}-${d} ${hh}:${mm}:${ss}`;
+async function findNextAvailableSlot(facilityId: number, durationMinutes: number): Promise<string> {
+  const activeBlocks: any[] = await query(
+    `SELECT planned_start, planned_end
+     FROM schedule_block
+     WHERE facility_id = ?
+       AND active = 1
+       AND status NOT IN ('completed', 'cancelled')
+       AND planned_end > NOW()
+     ORDER BY planned_start ASC`,
+    [facilityId]
+  );
+
+  const durMs = Math.max(30, durationMinutes) * 60 * 1000;
+  let candidateStart = new Date();
+
+  for (const b of activeBlocks) {
+    const bStart = parseIstDate(b.planned_start);
+    const bEnd = parseIstDate(b.planned_end);
+    if (isNaN(bStart.getTime()) || isNaN(bEnd.getTime())) continue;
+
+    const candidateEnd = new Date(candidateStart.getTime() + durMs);
+    if (candidateStart < bEnd && candidateEnd > bStart) {
+      candidateStart = new Date(bEnd.getTime() + 5 * 60 * 1000);
+    }
+  }
+
+  return toIstSqlDatetime(candidateStart);
 }
 
 export async function GET(request: NextRequest) {
@@ -151,19 +170,17 @@ export async function POST(request: NextRequest) {
         targetFacilityId = caps?.[0]?.facility_id || 1;
       }
 
-      // 2. Determine planned_start: next free slot on facility >= NOW()
-      let startStr = planned_start;
+      // 2. Determine planned_start: earliest free slot on facility >= NOW() (IST)
+      let startStr = planned_start ? toIstSqlDatetime(parseIstDate(planned_start)) : '';
       if (!startStr) {
-        const freeRow: any[] = await query(
-          `SELECT COALESCE(MAX(planned_end), NOW()) as next_free FROM schedule_block WHERE facility_id = ? AND active = 1 AND status NOT IN ('completed', 'cancelled') AND planned_end > NOW()`,
-          [targetFacilityId]
+        const durRows: any[] = await query(
+          `SELECT (tm.run_minutes + tm.install_minutes + tm.condition_minutes + tm.buffer_minutes) AS dur
+           FROM test_request_item tri JOIN test_master tm ON tri.test_id = tm.id
+           WHERE tri.id = ? LIMIT 1`,
+          [item_id]
         );
-        const nextFree = freeRow?.[0]?.next_free ? new Date(freeRow[0].next_free) : new Date();
-        const validStart = nextFree.getTime() > Date.now() ? nextFree : new Date();
-        if (nextFree.getTime() > Date.now()) {
-          validStart.setMinutes(validStart.getMinutes() + 5);
-        }
-        startStr = toSqlDatetime(validStart);
+        const durMin = durRows?.[0]?.dur || 60;
+        startStr = await findNextAvailableSlot(targetFacilityId, durMin);
       }
 
       await query(
@@ -205,17 +222,8 @@ export async function POST(request: NextRequest) {
         );
         const facId = caps?.[0]?.facility_id || 1;
 
-        // Find next free slot on that facility
-        const freeRow: any[] = await query(
-          `SELECT COALESCE(MAX(planned_end), NOW()) as next_free FROM schedule_block WHERE facility_id = ? AND active = 1 AND status NOT IN ('completed', 'cancelled') AND planned_end > NOW()`,
-          [facId]
-        );
-        const nextFree = freeRow?.[0]?.next_free ? new Date(freeRow[0].next_free) : new Date();
-        const validStart = nextFree.getTime() > Date.now() ? nextFree : new Date();
-        if (nextFree.getTime() > Date.now()) {
-          validStart.setMinutes(validStart.getMinutes() + 5);
-        }
-        const startStr = toSqlDatetime(validStart);
+        // Find earliest free slot on that facility (IST)
+        const startStr = await findNextAvailableSlot(facId, it.dur || 60);
 
         await query(
           `CALL sp_allot_schedule_block(?, ?, ?, ?, 'auto', @bid, @pend)`,
@@ -280,15 +288,15 @@ export async function POST(request: NextRequest) {
 
         let startDt: Date;
         if (it.planned_start) {
-          startDt = new Date(it.planned_start);
+          startDt = parseIstDate(it.planned_start);
         } else {
           startDt = new Date();
         }
         if (isNaN(startDt.getTime())) startDt = new Date();
 
         const endDt = new Date(startDt.getTime() + totalMinutes * 60 * 1000);
-        const startSql = toSqlDatetime(startDt);
-        const endSql = toSqlDatetime(endDt);
+        const startSql = toIstSqlDatetime(startDt);
+        const endSql = toIstSqlDatetime(endDt);
 
         if (push) {
           for (const facId of targetFacilityIds) {
@@ -301,7 +309,9 @@ export async function POST(request: NextRequest) {
               [facId, endSql, startSql]
             );
             for (const ob of overlapBlocks) {
-              const durMs = new Date(ob.planned_end).getTime() - new Date(ob.planned_start).getTime();
+              const obStart = parseIstDate(ob.planned_start);
+              const obEnd = parseIstDate(ob.planned_end);
+              const durMs = obEnd.getTime() - obStart.getTime();
               const newStart = new Date(endDt.getTime() + 10 * 60 * 1000);
               const newEnd = new Date(newStart.getTime() + durMs);
               await query(
@@ -309,9 +319,9 @@ export async function POST(request: NextRequest) {
                  SET planned_start = ?, planned_end = ?, base_end = ? 
                  WHERE id = ?`,
                 [
-                  toSqlDatetime(newStart),
-                  toSqlDatetime(newEnd),
-                  toSqlDatetime(newEnd),
+                  toIstSqlDatetime(newStart),
+                  toIstSqlDatetime(newEnd),
+                  toIstSqlDatetime(newEnd),
                   ob.id
                 ]
               );

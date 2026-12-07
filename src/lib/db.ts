@@ -8,11 +8,17 @@ const pool = mysql.createPool({
   password: process.env.DB_PASSWORD || 'Iot@2026#$',
   database: process.env.DB_NAME || 'lab_db',
   port: Number(process.env.DB_PORT) || 3306,
+  timezone: '+05:30',
   waitForConnections: true,
   connectionLimit: 10,
   queueLimit: 0,
   enableKeepAlive: true,
   keepAliveInitialDelay: 0,
+});
+
+// Ensure every pooled MySQL session evaluates NOW(), CURDATE(), and DATETIME in IST (+05:30)
+pool.on('connection', (connection) => {
+  connection.query("SET time_zone = '+05:30'");
 });
 
 export async function query<T = any>(sql: string, params: any[] = []): Promise<T> {
