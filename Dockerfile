@@ -5,7 +5,8 @@
 # ==========================================
 FROM node:20-alpine AS base
 WORKDIR /app
-RUN apk add --no-cache libc6-compat
+RUN apk add --no-cache libc6-compat tzdata
+ENV TZ=Asia/Kolkata
 
 # ==========================================
 # Stage 2: Install Dependencies
@@ -42,6 +43,7 @@ ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
+ENV TZ=Asia/Kolkata
 
 # Non-root system user for security
 RUN addgroup --system --gid 1001 nodejs && \

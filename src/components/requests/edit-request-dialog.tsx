@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useNotification } from "@/hooks/use-notification";
 import { useAuth } from "@/hooks/use-auth";
+import { parseIstDate, toIstDateString } from "@/lib/date";
 import { RequestDetail } from "@/types";
 import { Edit3, ShieldAlert, Check } from "lucide-react";
 
@@ -33,7 +34,8 @@ export function EditRequestDialog({
 
   const [needByDate, setNeedByDate] = useState(() => {
     if (!request.need_by_date) return "";
-    return new Date(request.need_by_date).toISOString().slice(0, 10);
+    const parsed = parseIstDate(request.need_by_date);
+    return isNaN(parsed.getTime()) ? "" : toIstDateString(parsed);
   });
   const [criticality, setCriticality] = useState(request.criticality || "Medium");
   const [purpose, setPurpose] = useState(request.purpose || "");

@@ -219,12 +219,14 @@ export default function MyTestsPage() {
     const aEnd = b.actual_end ? new Date(b.actual_end).getTime() : null;
     const now = currentTime.getTime();
 
-    const totalPlannedSecs = Math.max(60, (pEnd - aStart) / 1000);
+    const scheduledDurationMs = Math.max(60 * 1000, pEnd - pStart);
+    const effectiveEnd = aStart + scheduledDurationMs;
+    const totalPlannedSecs = scheduledDurationMs / 1000;
 
     if (isSelectedRunning) {
       const elapsedSecs = Math.max(0, (now - aStart) / 1000);
-      const isLate = now > pEnd;
-      const remainingSecs = isLate ? (now - pEnd) / 1000 : (pEnd - now) / 1000;
+      const isLate = now > effectiveEnd;
+      const remainingSecs = isLate ? (now - effectiveEnd) / 1000 : (effectiveEnd - now) / 1000;
       const pct = Math.min(100, Math.max(0, (elapsedSecs / totalPlannedSecs) * 100));
 
       return {
@@ -238,8 +240,8 @@ export default function MyTestsPage() {
     if (isSelectedEnded) {
       const endTimestamp = aEnd || now;
       const elapsedSecs = Math.max(0, (endTimestamp - aStart) / 1000);
-      const isLate = endTimestamp > pEnd;
-      const overrunSecs = isLate ? (endTimestamp - pEnd) / 1000 : 0;
+      const isLate = endTimestamp > effectiveEnd;
+      const overrunSecs = isLate ? (endTimestamp - effectiveEnd) / 1000 : 0;
 
       return {
         elapsedStr: formatHMS(elapsedSecs),

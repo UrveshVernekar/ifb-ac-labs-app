@@ -10,6 +10,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useNotification } from "@/hooks/use-notification";
+import { parseIstDate, toIstSqlDatetime } from "@/lib/date";
 import { RequestDetail } from "@/types";
 import {
   Calendar,
@@ -261,8 +262,9 @@ export function AllotTestsDialog({
 
     existingBlocks.forEach((b) => {
       if (["completed", "cancelled"].includes(b.status)) return;
-      const s = new Date(b.planned_start);
-      const e = new Date(b.planned_end);
+      const s = parseIstDate(b.planned_start);
+      const e = parseIstDate(b.planned_end);
+      if (isNaN(s.getTime()) || isNaN(e.getTime())) return;
       if (facOccupied[b.facility_id]) {
         facOccupied[b.facility_id].push({ start: s, end: e, title: b.title });
       }
@@ -302,22 +304,23 @@ export function AllotTestsDialog({
       let suggestedStart: Date | undefined;
 
       if (it.mode === "auto") {
-        // Find next vacant slot across all required facilities
+        // Find earliest vacant slot >= nowBase across all required facilities
+        const combinedOcc = facIds
+          .flatMap((fid) => facOccupied[fid] || [])
+          .sort((a, b) => a.start.getTime() - b.start.getTime());
+
         let candidateStart = new Date(nowBase);
-
-        // Find latest end on any of the target facilities
-        facIds.forEach((fid) => {
-          const occ = facOccupied[fid] || [];
-          occ.forEach((intv) => {
-            if (intv.end > candidateStart) {
-              candidateStart = new Date(intv.end);
+        let moved = true;
+        while (moved) {
+          moved = false;
+          const candidateEnd = new Date(candidateStart.getTime() + durMs);
+          for (const intv of combinedOcc) {
+            if (candidateStart < intv.end && candidateEnd > intv.start) {
+              candidateStart = new Date(intv.end.getTime() + 15 * 60 * 1000);
+              moved = true;
+              break;
             }
-          });
-        });
-
-        // Add 15 min buffer after previous test
-        if (candidateStart > nowBase) {
-          candidateStart = new Date(candidateStart.getTime() + 15 * 60 * 1000);
+          }
         }
 
         startDt = candidateStart;
@@ -471,8 +474,8 @@ export function AllotTestsDialog({
           item_id: it.item_id,
           facility_code: it.lab === "K" ? "K" : it.line,
           facility_id: it.lab === "K" ? 1 : it.line === "H1" ? 2 : it.line === "H2" ? 3 : 2,
-          planned_start: slot ? toLocalSqlDatetime(slot.start) : toLocalSqlDatetime(new Date()),
-          planned_end: slot ? toLocalSqlDatetime(slot.end) : toLocalSqlDatetime(new Date()),
+          planned_start: slot ? toIstSqlDatetime(slot.start) : toIstSqlDatetime(new Date()),
+          planned_end: slot ? toIstSqlDatetime(slot.end) : toIstSqlDatetime(new Date()),
           technician_id: it.technician_id,
           scheduling_mode: it.mode,
           extra: it.extra,

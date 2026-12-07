@@ -16,6 +16,7 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - HOSTNAME=0.0.0.0
+      - TZ=Asia/Kolkata
     # depends_on:
     #   db:
     #     condition: service_healthy
@@ -31,6 +32,8 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      - TZ=Asia/Kolkata
     ports:
       # Forwarded to port 3307 by default to prevent conflicts if host runs local MySQL on 3306
       - "${DB_PORT_FORWARD:-3307}:3306"
@@ -41,6 +44,7 @@ services:
       - --default-authentication-plugin=mysql_native_password
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+05:30
     healthcheck:
       test: [ "CMD", "mysqladmin", "ping", "-h", "localhost" ]
       interval: 10s
