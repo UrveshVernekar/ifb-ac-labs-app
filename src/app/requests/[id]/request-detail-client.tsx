@@ -139,11 +139,12 @@ export default function RequestDetailClient({ id }: { id: string }) {
 
   const unscheduledCount = uniqueItems.filter((item) => item.status === "unscheduled").length;
 
-  const pendingApproval = requestData?.approvals?.find(
-    (a: any) => a.decision === "pending"
-  );
+  const isApprovableState = ["PENDING", "REAPPROVAL", "REPORT_PENDING"].includes(requestData?.state || "");
+  const pendingApproval = isApprovableState
+    ? requestData?.approvals?.find((a: any) => a.decision === "pending")
+    : undefined;
   const canApprove =
-    Boolean(pendingApproval) &&
+    Boolean(isApprovableState && pendingApproval) &&
     (effectiveRole === "SUPER_ADMIN" || effectiveRole === pendingApproval?.role_code);
 
   const handleApprovalSubmit = async () => {
@@ -815,7 +816,7 @@ export default function RequestDetailClient({ id }: { id: string }) {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="bg-card border rounded-lg p-4 space-y-3">
               <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground border-b pb-2">
-                Unit / Spec Information
+                {requestData.submission_type === "part" ? "Part & Supplier Information" : "Unit / Spec Information"}
               </h3>
               <dl className="grid grid-cols-2 gap-3 text-xs">
                 <div>
@@ -825,33 +826,105 @@ export default function RequestDetailClient({ id }: { id: string }) {
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-muted-foreground">AC Model Code</dt>
+                  <dt className="text-muted-foreground">Sample Count</dt>
                   <dd className="font-mono font-semibold text-foreground mt-0.5">
-                    {requestData.model_code}
+                    {requestData.submission_type === "part"
+                      ? requestData.part?.sample_qty || requestData.sample_count || 1
+                      : requestData.sample_count || 1}
                   </dd>
                 </div>
-                <div className="col-span-2">
-                  <dt className="text-muted-foreground">Model Commercial Name</dt>
-                  <dd className="font-semibold text-foreground mt-0.5">{requestData.model_name}</dd>
-                </div>
-                <div className="col-span-2">
-                  <dt className="text-muted-foreground">Indoor Unit (IDU) Serials</dt>
-                  <dd className="font-mono text-foreground mt-0.5">
-                    {requestData.serials
-                      .filter((s) => s.unit_type === "IDU")
-                      .map((s) => s.serial_no)
-                      .join(", ") || "—"}
-                  </dd>
-                </div>
-                <div className="col-span-2">
-                  <dt className="text-muted-foreground">Outdoor Unit (ODU) Serials</dt>
-                  <dd className="font-mono text-foreground mt-0.5">
-                    {requestData.serials
-                      .filter((s) => s.unit_type === "ODU")
-                      .map((s) => s.serial_no)
-                      .join(", ") || "—"}
-                  </dd>
-                </div>
+
+                {requestData.submission_type === "part" && requestData.part ? (
+                  <>
+                    <div>
+                      <dt className="text-muted-foreground">Part No.</dt>
+                      <dd className="font-mono font-semibold text-foreground mt-0.5">
+                        {requestData.part.part_no || "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Part Name</dt>
+                      <dd className="font-semibold text-foreground mt-0.5">
+                        {requestData.part.part_name || "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Part Reservation Done</dt>
+                      <dd className="font-semibold text-foreground mt-0.5">
+                        {requestData.part.is_reserved || "No"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Supplier Name</dt>
+                      <dd className="font-semibold text-foreground mt-0.5">
+                        {requestData.part.supplier_name || "—"}
+                      </dd>
+                    </div>
+                    <div className="col-span-2">
+                      <dt className="text-muted-foreground">Supplier Mfg Location</dt>
+                      <dd className="font-semibold text-foreground mt-0.5">
+                        {requestData.part.supplier_location || "—"}
+                      </dd>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <dt className="text-muted-foreground">AC Model Code</dt>
+                      <dd className="font-mono font-semibold text-foreground mt-0.5">
+                        {requestData.model_code || "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Product Make</dt>
+                      <dd className="font-semibold text-foreground mt-0.5">
+                        {requestData.product_make || "IFB"}
+                      </dd>
+                    </div>
+                    <div className="col-span-2">
+                      <dt className="text-muted-foreground">Model Commercial Name</dt>
+                      <dd className="font-semibold text-foreground mt-0.5">{requestData.model_name || "—"}</dd>
+                    </div>
+                    <div className="col-span-2">
+                      <dt className="text-muted-foreground">Indoor Unit (IDU) Serials</dt>
+                      <dd className="font-mono text-foreground mt-0.5">
+                        {requestData.serials
+                          .filter((s) => s.unit_type === "IDU")
+                          .map((s) => s.serial_no)
+                          .join(", ") || "—"}
+                      </dd>
+                    </div>
+                    <div className="col-span-2">
+                      <dt className="text-muted-foreground">Outdoor Unit (ODU) Serials</dt>
+                      <dd className="font-mono text-foreground mt-0.5">
+                        {requestData.serials
+                          .filter((s) => s.unit_type === "ODU")
+                          .map((s) => s.serial_no)
+                          .join(", ") || "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Unit Reservation No.</dt>
+                      <dd className="font-mono font-semibold text-foreground mt-0.5">
+                        {requestData.reservation_no || "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Reservation Date</dt>
+                      <dd className="font-semibold text-foreground mt-0.5">
+                        {requestData.reservation_date
+                          ? new Date(requestData.reservation_date).toLocaleDateString("en-IN")
+                          : "—"}
+                      </dd>
+                    </div>
+                    <div className="col-span-2">
+                      <dt className="text-muted-foreground">Posting Details</dt>
+                      <dd className="font-semibold text-foreground mt-0.5">
+                        {requestData.sample_posting || "—"}
+                      </dd>
+                    </div>
+                  </>
+                )}
               </dl>
             </div>
 
@@ -862,17 +935,23 @@ export default function RequestDetailClient({ id }: { id: string }) {
               <dl className="grid grid-cols-2 gap-3 text-xs">
                 <div>
                   <dt className="text-muted-foreground">Test Event</dt>
-                  <dd className="font-semibold text-foreground mt-0.5">{requestData.event_type}</dd>
+                  <dd className="font-semibold text-foreground mt-0.5">
+                    {requestData.event_type}
+                    {requestData.event_other ? ` (${requestData.event_other})` : ""}
+                  </dd>
                 </div>
                 <div>
                   <dt className="text-muted-foreground">Standard</dt>
                   <dd className="font-semibold text-foreground mt-0.5">
-                    {requestData.standard_ref || "IFB Engineering Standard"}
+                    {requestData.standard_ref || "IFB Standard"}
                   </dd>
                 </div>
                 <div>
                   <dt className="text-muted-foreground">Full Loaded for DV</dt>
-                  <dd className="font-semibold text-foreground mt-0.5">{requestData.full_loaded}</dd>
+                  <dd className="font-semibold text-foreground mt-0.5">
+                    {requestData.full_loaded}
+                    {requestData.full_loaded_remarks ? ` — ${requestData.full_loaded_remarks}` : ""}
+                  </dd>
                 </div>
                 <div>
                   <dt className="text-muted-foreground">Need By Date</dt>
@@ -888,6 +967,30 @@ export default function RequestDetailClient({ id }: { id: string }) {
                     {requestData.purpose || "Validation testing"}
                   </dd>
                 </div>
+                {requestData.change_desc && (
+                  <div className="col-span-2">
+                    <dt className="text-muted-foreground">Changes / Modification Done</dt>
+                    <dd className="text-foreground mt-0.5 bg-muted/30 p-2 rounded">
+                      {requestData.change_desc}
+                    </dd>
+                  </div>
+                )}
+                {requestData.special_instruction && (
+                  <div className="col-span-2">
+                    <dt className="text-muted-foreground">Special Request</dt>
+                    <dd className="text-foreground mt-0.5 bg-muted/30 p-2 rounded">
+                      {requestData.special_instruction}
+                    </dd>
+                  </div>
+                )}
+                {requestData.additional_details && (
+                  <div className="col-span-2">
+                    <dt className="text-muted-foreground">Additional Details</dt>
+                    <dd className="text-foreground mt-0.5 bg-muted/30 p-2 rounded">
+                      {requestData.additional_details}
+                    </dd>
+                  </div>
+                )}
               </dl>
             </div>
           </div>

@@ -48,14 +48,23 @@ export async function POST(request: NextRequest) {
       need_by_date,
       submission_type = 'product',
       model_id,
+      sample_count = 1,
+      product_make = 'IFB',
       reservation_no,
+      reservation_date,
+      sample_posting,
       event_type = 'DV (Design)',
+      event_other,
       change_desc,
       special_instruction,
+      standard_ref = 'IFB Standard',
       purpose,
+      additional_details,
       full_loaded = 'YES',
+      full_loaded_remarks,
       is_draft = false,
       serials = [],
+      part = null,
       tests = [],
     } = body;
 
@@ -83,6 +92,50 @@ export async function POST(request: NextRequest) {
 
     if (!createdId) {
       throw new Error('Failed to generate request sequence');
+    }
+
+    // Update extended request metadata columns
+    await query(
+      `UPDATE test_request
+       SET sample_count = ?,
+           product_make = ?,
+           reservation_date = ?,
+           sample_posting = ?,
+           event_other = ?,
+           standard_ref = ?,
+           additional_details = ?,
+           full_loaded_remarks = ?
+       WHERE id = ?`,
+      [
+        Math.max(1, Number(sample_count) || 1),
+        product_make?.trim() || 'IFB',
+        reservation_date || null,
+        sample_posting?.trim() || null,
+        event_other?.trim() || null,
+        standard_ref?.trim() || 'IFB Standard',
+        additional_details?.trim() || null,
+        full_loaded_remarks?.trim() || null,
+        createdId,
+      ]
+    );
+
+    // Insert part submission details if provided
+    if (submission_type === 'part' && part && (part.part_no?.trim() || part.part_name?.trim())) {
+      await query(
+        `INSERT INTO test_request_part (
+          request_id, part_no, part_name, sample_qty, is_reserved, supplier_name, supplier_location, created_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          createdId,
+          part.part_no?.trim() || '',
+          part.part_name?.trim() || '',
+          Math.max(0, Number(part.sample_qty) || 1),
+          part.is_reserved === 'Yes' ? 'Yes' : 'No',
+          part.supplier_name?.trim() || null,
+          part.supplier_location?.trim() || null,
+          requestor_id,
+        ]
+      );
     }
 
     // Insert serial numbers

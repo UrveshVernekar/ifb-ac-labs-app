@@ -1325,6 +1325,8 @@ CREATE TABLE `test_request` (
   `need_by_date` date DEFAULT NULL,
   `submission_type` enum('product','part') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'product',
   `model_id` bigint unsigned DEFAULT NULL,
+  `sample_count` int unsigned NOT NULL DEFAULT '1',
+  `product_make` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT 'IFB',
   `reservation_no` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `reservation_date` date DEFAULT NULL,
   `sample_posting` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
@@ -1334,6 +1336,7 @@ CREATE TABLE `test_request` (
   `special_instruction` text COLLATE utf8mb4_unicode_ci,
   `standard_ref` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'IFB Standard',
   `purpose` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `additional_details` text COLLATE utf8mb4_unicode_ci,
   `full_loaded` enum('YES','NO') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'YES',
   `full_loaded_remarks` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `state` enum('DRAFT','PENDING','RETURNED','REJECTED','APPROVED','RECEIVED','REAPPROVAL','SCHEDULED','IN_TESTING','TESTS_DONE','REPORT_PENDING','CLOSED') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'DRAFT',
@@ -2003,14 +2006,24 @@ BEGIN
     SELECT lab_id, request_no, state INTO v_lab_id, v_req_no, v_current_state 
     FROM test_request WHERE id = v_req_id;
 
+    IF v_current_state NOT IN ('PENDING', 'REAPPROVAL', 'REPORT_PENDING') THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Requisition is not in an approvable state';
+    END IF;
+
     UPDATE request_approval_history
     SET decision = p_decision, comment = p_comment, action_timestamp = NOW(), updated_by = p_approver_id
     WHERE id = p_approval_id;
 
     IF p_decision = 'returned' THEN
         UPDATE test_request SET state = 'RETURNED', updated_by = p_approver_id WHERE id = v_req_id;
+        UPDATE request_approval_history
+        SET active = 0, updated_by = p_approver_id, updated_at = NOW()
+        WHERE request_id = v_req_id AND approval_stage = v_stage AND decision = 'pending' AND id != p_approval_id;
     ELSEIF p_decision = 'rejected' THEN
         UPDATE test_request SET state = 'REJECTED', updated_by = p_approver_id WHERE id = v_req_id;
+        UPDATE request_approval_history
+        SET active = 0, updated_by = p_approver_id, updated_at = NOW()
+        WHERE request_id = v_req_id AND approval_stage = v_stage AND decision = 'pending' AND id != p_approval_id;
     ELSEIF p_decision = 'approved' THEN
         SELECT COUNT(*) INTO v_pending_count
         FROM request_approval_history
@@ -2346,7 +2359,7 @@ USE `lab_db`;
 /*!50001 SET collation_connection      = utf8mb4_0900_ai_ci */;
 /*!50001 CREATE ALGORITHM=UNDEFINED */
 /*!50013 DEFINER=`iotacuser`@`%` SQL SECURITY DEFINER */
-/*!50001 VIEW `vw_pending_approvals_inbox` AS select `rah`.`id` AS `approval_id`,`tr`.`lab_id` AS `lab_id`,`lm`.`lab_code` AS `lab_code`,`tr`.`id` AS `request_id`,`tr`.`request_no` AS `request_no`,`rah`.`approval_stage` AS `approval_stage`,`rah`.`cycle_number` AS `cycle_number`,`rah`.`role_code` AS `role_code`,`rah`.`approver_id` AS `approver_id`,`app`.`full_name` AS `approver_name`,`req`.`full_name` AS `requestor_name`,`pm`.`model_name` AS `model_name`,`tr`.`criticality` AS `criticality`,`tr`.`request_date` AS `request_date` from (((((`request_approval_history` `rah` join `test_request` `tr` on(((`rah`.`request_id` = `tr`.`id`) and (`tr`.`active` = 1)))) join `lab_master` `lm` on((`tr`.`lab_id` = `lm`.`id`))) join `user_master` `req` on((`tr`.`requestor_id` = `req`.`id`))) join `user_master` `app` on((`rah`.`approver_id` = `app`.`id`))) left join `product_model` `pm` on((`tr`.`model_id` = `pm`.`id`))) where ((`rah`.`decision` = 'pending') and (`rah`.`active` = 1)) */;
+/*!50001 VIEW `vw_pending_approvals_inbox` AS select `rah`.`id` AS `approval_id`,`tr`.`lab_id` AS `lab_id`,`lm`.`lab_code` AS `lab_code`,`tr`.`id` AS `request_id`,`tr`.`request_no` AS `request_no`,`rah`.`approval_stage` AS `approval_stage`,`rah`.`cycle_number` AS `cycle_number`,`rah`.`role_code` AS `role_code`,`rah`.`approver_id` AS `approver_id`,`app`.`full_name` AS `approver_name`,`req`.`full_name` AS `requestor_name`,`pm`.`model_name` AS `model_name`,`tr`.`criticality` AS `criticality`,`tr`.`request_date` AS `request_date` from (((((`request_approval_history` `rah` join `test_request` `tr` on(((`rah`.`request_id` = `tr`.`id`) and (`tr`.`active` = 1) and (`tr`.`state` in ('PENDING','REAPPROVAL','REPORT_PENDING'))))) join `lab_master` `lm` on((`tr`.`lab_id` = `lm`.`id`))) join `user_master` `req` on((`tr`.`requestor_id` = `req`.`id`))) join `user_master` `app` on((`rah`.`approver_id` = `app`.`id`))) left join `product_model` `pm` on((`tr`.`model_id` = `pm`.`id`))) where ((`rah`.`decision` = 'pending') and (`rah`.`active` = 1)) */;
 /*!50001 SET character_set_client      = @saved_cs_client */;
 /*!50001 SET character_set_results     = @saved_cs_results */;
 /*!50001 SET collation_connection      = @saved_col_connection */;
