@@ -52,7 +52,6 @@ interface ItemAllotState {
   line: "H1" | "H2" | "P";
   mode: "auto" | "manual";
   manual_start: string; // ISO string
-  technician_id: number;
   extra: TestExtraTime;
 }
 
@@ -130,7 +129,6 @@ export function AllotTestsDialog({
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [items, setItems] = useState<ItemAllotState[]>([]);
   const [existingBlocks, setExistingBlocks] = useState<ExistingBlock[]>([]);
-  const [techList, setTechList] = useState(DEFAULT_TECHS);
   const [step2Index, setStep2Index] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -155,12 +153,11 @@ export function AllotTestsDialog({
         !item.test_name.toLowerCase().includes("cover");
 
       const defLab: "K" | "H" = isCalorimeter ? "K" : "H";
-      const techId = defLab === "K" ? 8 : 9;
 
-      const runMin = item.run_minutes || 210;
-      const instMin = item.install_minutes || 60;
-      const condMin = item.condition_minutes || 60;
-      const bufMin = item.buffer_minutes || 30;
+      const runMin = item.run_minutes !== undefined && item.run_minutes !== null ? Number(item.run_minutes) : 210;
+      const instMin = item.install_minutes !== undefined && item.install_minutes !== null ? Number(item.install_minutes) : 0;
+      const condMin = item.condition_minutes !== undefined && item.condition_minutes !== null ? Number(item.condition_minutes) : 0;
+      const bufMin = item.buffer_minutes !== undefined && item.buffer_minutes !== null ? Number(item.buffer_minutes) : 0;
 
       return {
         item_id: item.id,
@@ -172,7 +169,6 @@ export function AllotTestsDialog({
         line: "H1",
         mode: "auto",
         manual_start: toLocalDatetimeInput(now),
-        technician_id: techId,
         extra: {
           test: runMin,
           install: instMin,
@@ -202,16 +198,6 @@ export function AllotTestsDialog({
               planned_start: b.planned_start,
               planned_end: b.planned_end,
               status: b.status,
-            }))
-          );
-        }
-        if (data.technicians && data.technicians.length > 0) {
-          setTechList(
-            data.technicians.map((t: any) => ({
-              id: t.id,
-              name: t.name,
-              role: t.role_code,
-              defaultLab: t.id === 8 ? "K" : "H",
             }))
           );
         }
@@ -378,7 +364,6 @@ export function AllotTestsDialog({
           ? {
             ...it,
             lab,
-            technician_id: lab === "K" ? 8 : 9,
           }
           : it
       )
@@ -430,11 +415,7 @@ export function AllotTestsDialog({
     setItems((prev) =>
       prev.map((it) => {
         if (it.item_id !== itemId) return it;
-        const updated = { ...it, [field]: value };
-        if (field === "lab") {
-          updated.technician_id = value === "K" ? 8 : 9;
-        }
-        return updated;
+        return { ...it, [field]: value };
       })
     );
   };
@@ -476,7 +457,7 @@ export function AllotTestsDialog({
           facility_id: it.lab === "K" ? 1 : it.line === "H1" ? 2 : it.line === "H2" ? 3 : 2,
           planned_start: slot ? toIstSqlDatetime(slot.start) : toIstSqlDatetime(new Date()),
           planned_end: slot ? toIstSqlDatetime(slot.end) : toIstSqlDatetime(new Date()),
-          technician_id: it.technician_id,
+          technician_id: null,
           scheduling_mode: it.mode,
           extra: it.extra,
         };
@@ -696,7 +677,6 @@ export function AllotTestsDialog({
                       <th className="p-3 w-24">Line</th>
                       <th className="p-3 w-24">Mode</th>
                       <th className="p-3 min-w-[160px]">Start (Manual)</th>
-                      <th className="p-3 min-w-[130px]">Technician PIC</th>
                       <th className="p-3 min-w-[180px]">Resulting Slot</th>
                     </tr>
                   </thead>
@@ -846,27 +826,6 @@ export function AllotTestsDialog({
                                 Next Vacant
                               </span>
                             )}
-                          </td>
-
-                          {/* Technician PIC */}
-                          <td className="p-3">
-                            <select
-                              value={it.technician_id}
-                              onChange={(e) =>
-                                handleItemFieldChange(
-                                  it.item_id,
-                                  "technician_id",
-                                  Number(e.target.value)
-                                )
-                              }
-                              className="h-7 px-2 text-xs border rounded bg-background text-foreground"
-                            >
-                              {techList.map((t) => (
-                                <option key={t.id} value={t.id}>
-                                  {t.name}
-                                </option>
-                              ))}
-                            </select>
                           </td>
 
                           {/* Resulting slot */}
@@ -1188,14 +1147,12 @@ export function AllotTestsDialog({
                       <th className="p-3">Mode</th>
                       <th className="p-3">Start – End</th>
                       <th className="p-3">Total Duration</th>
-                      <th className="p-3">PIC</th>
                       <th className="p-3">Conflict Check</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
                     {selectedItems.map((it) => {
                       const slot = evaluatedSlots[it.item_id];
-                      const tech = techList.find((t) => t.id === it.technician_id);
 
                       return (
                         <tr key={it.item_id} className="hover:bg-muted/10">
@@ -1221,9 +1178,6 @@ export function AllotTestsDialog({
                           </td>
                           <td className="p-3 font-mono">
                             {slot ? formatMinutes(slot.totalMin) : "—"}
-                          </td>
-                          <td className="p-3 text-muted-foreground font-medium">
-                            {tech?.name || "Unassigned"}
                           </td>
                           <td className="p-3">
                             {slot?.hasCollision ? (

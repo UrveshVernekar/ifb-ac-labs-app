@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { parseIstDate, toIstSqlDatetime } from '@/lib/date';
+import { AUTH_COOKIE_NAME, verifyJwtToken } from '@/lib/auth';
 
 async function findNextAvailableSlot(facilityId: number, durationMinutes: number): Promise<string> {
   const activeBlocks: any[] = await query(
@@ -152,8 +153,12 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    const token = request.cookies.get(AUTH_COOKIE_NAME)?.value;
+    const authPayload = token ? await verifyJwtToken(token) : null;
+    const actorUserId = authPayload?.userId || 1;
+
     const body = await request.json();
-    const { action, item_id, request_id, facility_id, planned_start, technician_id = 8, block_id } = body;
+    const { action, item_id, request_id, facility_id, planned_start, technician_id = null, block_id } = body;
 
     if (action === "allot_item") {
       if (!item_id) {
@@ -251,7 +256,8 @@ export async function POST(request: NextRequest) {
       if (request_id) affectedRequestIds.add(Number(request_id));
 
       for (const it of allotItems) {
-        const { item_id, facility_code, technician_id = 8, scheduling_mode = 'auto', extra } = it;
+        const { item_id, facility_code, technician_id = null, scheduling_mode = 'auto', extra } = it;
+        const assignedTechId = technician_id ? Number(technician_id) : null;
 
         const itemRows: any[] = await query(
           `SELECT tri.id, tri.request_id, tm.test_name, tm.run_minutes, tm.install_minutes, tm.condition_minutes, tm.buffer_minutes, tr.lab_id
@@ -344,9 +350,9 @@ export async function POST(request: NextRequest) {
               startSql,
               endSql,
               endSql,
-              technician_id,
+              assignedTechId,
               scheduling_mode,
-              technician_id
+              actorUserId
             ]
           );
           createdBlocks.push({ block_id: res.insertId, facility_id: facId, start: startSql, end: endSql });
@@ -356,7 +362,7 @@ export async function POST(request: NextRequest) {
           `UPDATE test_request_item 
            SET status = 'scheduled', assigned_tech_id = ?, updated_by = ?, updated_at = NOW() 
            WHERE id = ?`,
-          [technician_id, technician_id, item_id]
+          [assignedTechId, actorUserId, item_id]
         );
       }
 

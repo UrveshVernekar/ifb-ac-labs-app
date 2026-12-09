@@ -24,9 +24,11 @@ import {
   UserX,
   UserPlus,
   Lock,
+  Clock,
 } from "lucide-react";
 import { AddEditUserDialog } from "@/components/admin/add-edit-user-dialog";
 import { ResetPasswordDialog } from "@/components/admin/reset-password-dialog";
+import { EditTestTimeDialog } from "@/components/admin/edit-test-time-dialog";
 
 const ROLE_BADGE_STYLE: Record<string, string> = {
   SUPER_ADMIN: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border-red-300 dark:border-red-800",
@@ -47,6 +49,7 @@ export default function AdminPage() {
   const [roles, setRoles] = useState<any[]>([]);
   const [labs, setLabs] = useState<any[]>([]);
   const [facilities, setFacilities] = useState<any[]>([]);
+  const [testMaster, setTestMaster] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Dialog states
@@ -54,6 +57,8 @@ export default function AdminPage() {
   const [isAddEditOpen, setIsAddEditOpen] = useState(false);
   const [selectedUserForPwd, setSelectedUserForPwd] = useState<any | null>(null);
   const [isResetPwdOpen, setIsResetPwdOpen] = useState(false);
+  const [selectedTestForEdit, setSelectedTestForEdit] = useState<any | null>(null);
+  const [isEditTestOpen, setIsEditTestOpen] = useState(false);
 
   const fetchUsers = async () => {
     try {
@@ -64,19 +69,30 @@ export default function AdminPage() {
     }
   };
 
+  const fetchTestMaster = async () => {
+    try {
+      const res = await fetch("/api/tests?labId=1");
+      if (res.ok) setTestMaster(await res.json());
+    } catch (err) {
+      console.error("Failed to fetch test master:", err);
+    }
+  };
+
   const fetchAdminData = async () => {
     setLoading(true);
     try {
-      const [usersRes, rolesRes, labsRes, facRes] = await Promise.all([
+      const [usersRes, rolesRes, labsRes, facRes, testsRes] = await Promise.all([
         fetch("/api/admin/users"),
         fetch("/api/admin/roles"),
         fetch("/api/labs"),
         fetch("/api/facilities?labId=1"),
+        fetch("/api/tests?labId=1"),
       ]);
       if (usersRes.ok) setUsers(await usersRes.json());
       if (rolesRes.ok) setRoles(await rolesRes.json());
       if (labsRes.ok) setLabs(await labsRes.json());
       if (facRes.ok) setFacilities(await facRes.json());
+      if (testsRes.ok) setTestMaster(await testsRes.json());
     } catch (err) {
       console.error("Admin fetch error:", err);
     } finally {
@@ -379,6 +395,75 @@ export default function AdminPage() {
     },
   ];
 
+  const testMasterColumns: ColumnConfig<any>[] = [
+    {
+      key: "test_code",
+      header: "Code",
+      sortable: true,
+      render: (row) => <span className="font-mono text-xs font-bold text-primary">{row.test_code}</span>,
+    },
+    {
+      key: "test_name",
+      header: "Test Name",
+      sortable: true,
+      render: (row) => (
+        <div>
+          <div className="font-semibold text-xs text-foreground">{row.test_name}</div>
+          <div className="text-[11px] text-muted-foreground">{row.category_name}</div>
+        </div>
+      ),
+    },
+    {
+      key: "run_minutes",
+      header: "Standard Time",
+      sortable: true,
+      render: (row) => (
+        <span className="font-mono text-xs font-semibold text-foreground">
+          {row.run_minutes} min
+        </span>
+      ),
+    },
+    {
+      key: "install_minutes",
+      header: "Install",
+      sortable: true,
+      render: (row) => <span className="font-mono text-xs text-muted-foreground">{row.install_minutes ?? 0} min</span>,
+    },
+    {
+      key: "condition_minutes",
+      header: "Conditioning",
+      sortable: true,
+      render: (row) => <span className="font-mono text-xs text-muted-foreground">{row.condition_minutes ?? 0} min</span>,
+    },
+    {
+      key: "buffer_minutes",
+      header: "Buffer",
+      sortable: true,
+      render: (row) => <span className="font-mono text-xs text-muted-foreground">{row.buffer_minutes ?? 0} min</span>,
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      className: "text-right",
+      render: (row) => (
+        <div className="flex items-center justify-end">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1 cursor-pointer"
+            onClick={() => {
+              setSelectedTestForEdit(row);
+              setIsEditTestOpen(true);
+            }}
+          >
+            <Edit className="h-3.5 w-3.5" />
+            <span>Edit Time</span>
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
   // User KPI counts
   const totalUsers = users.length;
   const activeUsers = users.filter((u) => u.active === 1).length;
@@ -427,6 +512,13 @@ export default function AdminPage() {
               <span>Chambers & Testing Apparatus</span>
               <span className="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-muted font-semibold">
                 {facilities.length}
+              </span>
+            </TabsTrigger>
+            <TabsTrigger value="tests" className="gap-2 text-xs">
+              <Clock className="h-3.5 w-3.5" />
+              <span>Test Master</span>
+              <span className="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-muted font-semibold">
+                {testMaster.length}
               </span>
             </TabsTrigger>
           </TabsList>
@@ -568,8 +660,40 @@ export default function AdminPage() {
               />
             </div>
           </TabsContent>
+
+          {/* TAB 4: TEST MASTER DURATIONS */}
+          <TabsContent value="tests" className="space-y-6">
+            <div className="space-y-3">
+              <SectionHeader
+                title="Test Master — Standard Durations"
+                description="Edit standard test run times and default preparation durations (installation, conditioning, buffer)"
+              />
+
+              <DataTable
+                data={testMaster}
+                columns={testMasterColumns}
+                pageSizeOptions={[10, 20, 55]}
+                defaultPageSize={10}
+                enableExport={true}
+                exportFileName="IFB_Test_Master"
+                searchPlaceholder="Search test code, test name, category..."
+                isLoading={loading}
+              />
+            </div>
+          </TabsContent>
         </Tabs>
       </div>
+
+      {/* Edit Test Master Time Modal */}
+      <EditTestTimeDialog
+        test={selectedTestForEdit}
+        isOpen={isEditTestOpen}
+        onClose={() => {
+          setIsEditTestOpen(false);
+          setSelectedTestForEdit(null);
+        }}
+        onSuccess={fetchTestMaster}
+      />
 
       {/* Add / Edit User Modal */}
       <AddEditUserDialog

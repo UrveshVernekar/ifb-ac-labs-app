@@ -63,14 +63,14 @@ const NAV_SECTIONS: NavSection[] = [
   //     { label: "Shipping Reports", href: "/shipping", icon: PackageCheck, moduleKey: "shipping" },
   //   ],
   // },
-  // {
-  //   title: "Records & Control",
-  //   items: [
-  //     { label: "Report Library", href: "/library", icon: FileText, moduleKey: "library" },
-  //     { label: "Model Trends", href: "/trends", icon: TrendingUp, moduleKey: "trends" },
-  //     { label: "Admin & Control", href: "/admin", icon: Settings, moduleKey: "admin" },
-  //   ],
-  // },
+  {
+    title: "Records & Control",
+    items: [
+      // { label: "Report Library", href: "/library", icon: FileText, moduleKey: "library" },
+      // { label: "Model Trends", href: "/trends", icon: TrendingUp, moduleKey: "trends" },
+      { label: "Admin & Control", href: "/admin", icon: Settings, moduleKey: "admin" },
+    ],
+  },
 ];
 
 export interface SidebarProps {
