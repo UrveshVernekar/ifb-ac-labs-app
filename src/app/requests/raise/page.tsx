@@ -71,8 +71,8 @@ function RaiseRequestContent() {
   const [fullLoaded, setFullLoaded] = useState<"YES" | "NO">("YES");
   const [fullLoadedRemarks, setFullLoadedRemarks] = useState<string>("");
 
-  // Selected Tests State: Map of test_id -> { selected: boolean, ikit_length: string }
-  const [selectedTests, setSelectedTests] = useState<Record<number, { selected: boolean; ikit_length: string }>>({});
+  // Selected Tests State: Map of test_id -> { selected: boolean, ikit_lengths: string[] }
+  const [selectedTests, setSelectedTests] = useState<Record<number, { selected: boolean; ikit_lengths: string[] }>>({});
 
   // Errors State
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -165,12 +165,15 @@ function RaiseRequestContent() {
           }
 
           if (Array.isArray(d.items) && d.items.length > 0) {
-            const selMap: Record<number, { selected: boolean; ikit_length: string }> = {};
+            const selMap: Record<number, { selected: boolean; ikit_lengths: string[] }> = {};
             d.items.forEach((item: any) => {
-              selMap[item.test_id] = {
-                selected: true,
-                ikit_length: item.ikit_length || "3.0m",
-              };
+              const rawLen = String(item.ikit_length || "3m");
+              const normalizedLen = rawLen === "15m" || rawLen === "15.0m" ? "15m" : "3m";
+              if (!selMap[item.test_id]) {
+                selMap[item.test_id] = { selected: true, ikit_lengths: [normalizedLen] };
+              } else if (!selMap[item.test_id].ikit_lengths.includes(normalizedLen)) {
+                selMap[item.test_id].ikit_lengths.push(normalizedLen);
+              }
             });
             setSelectedTests(selMap);
           }
@@ -229,7 +232,10 @@ function RaiseRequestContent() {
       const next = { ...prev };
       catTests.forEach((t) => {
         if (select) {
-          next[t.id] = { selected: true, ikit_length: prev[t.id]?.ikit_length || "3.0m" };
+          next[t.id] = {
+            selected: true,
+            ikit_lengths: prev[t.id]?.ikit_lengths?.length ? prev[t.id].ikit_lengths : ["3m"],
+          };
         } else {
           delete next[t.id];
         }
@@ -248,18 +254,50 @@ function RaiseRequestContent() {
       } else {
         return {
           ...prev,
-          [testId]: { selected: true, ikit_length: "3.0m" },
+          [testId]: { selected: true, ikit_lengths: ["3m"] },
         };
       }
     });
   };
 
-  const handleIkitChange = (testId: number, length: string) => {
-    setSelectedTests((prev) => ({
-      ...prev,
-      [testId]: { ...(prev[testId] || { selected: true }), ikit_length: length },
-    }));
+  const handleIkitToggle = (testId: number, length: "3m" | "15m") => {
+    setSelectedTests((prev) => {
+      const current = prev[testId];
+      const existing = current?.ikit_lengths || ["3m"];
+      const hasLength = existing.includes(length);
+
+      if (hasLength) {
+        const remaining = existing.filter((l) => l !== length);
+        if (remaining.length === 0) {
+          // Unchecking the last remaining length deselects the test
+          const copy = { ...prev };
+          delete copy[testId];
+          return copy;
+        }
+        return {
+          ...prev,
+          [testId]: { selected: true, ikit_lengths: remaining },
+        };
+      } else {
+        const updated = length === "3m" ? ["3m", ...existing] : [...existing, "15m"];
+        return {
+          ...prev,
+          [testId]: { selected: true, ikit_lengths: updated },
+        };
+      }
+    });
   };
+
+  const totalSelectedRuns = React.useMemo(() => {
+    return Object.entries(selectedTests).reduce((sum, [tid, val]) => {
+      if (!val.selected) return sum;
+      const testObj = tests.find((t) => Number(t.id) === Number(tid));
+      if (testObj?.ikit_applicable === 1) {
+        return sum + Math.max(1, val.ikit_lengths.length);
+      }
+      return sum + 1;
+    }, 0);
+  }, [selectedTests, tests]);
 
   const handleSampleCountChange = (rawVal: string) => {
     if (!/^\d*$/.test(rawVal)) return;
@@ -385,10 +423,17 @@ function RaiseRequestContent() {
             }
           : null;
 
-      const testItems = Object.entries(selectedTests).map(([tid, val]) => ({
-        test_id: Number(tid),
-        ikit_length: val.ikit_length,
-      }));
+      const testItems = Object.entries(selectedTests).flatMap(([tid, val]) => {
+        const testObj = tests.find((t) => Number(t.id) === Number(tid));
+        if (testObj?.ikit_applicable === 1) {
+          const lengths = val.ikit_lengths.length > 0 ? val.ikit_lengths : ["3m"];
+          return lengths.map((len) => ({
+            test_id: Number(tid),
+            ikit_length: len,
+          }));
+        }
+        return [{ test_id: Number(tid), ikit_length: "3m" }];
+      });
 
       if (draftId) {
         const payload = {
@@ -955,7 +1000,7 @@ function RaiseRequestContent() {
 
               <div className="flex items-center gap-3">
                 <span className="text-xs font-semibold text-primary">
-                  {Object.keys(selectedTests).length} test(s) selected
+                  {totalSelectedRuns} test run(s) selected
                 </span>
 
                 <div className="flex items-center gap-1.5">
@@ -1077,24 +1122,30 @@ function RaiseRequestContent() {
                                 </div>
                               </div>
 
-                              {/* I-Kit Selection if applicable */}
+                              {/* Multi-select I-Kit Selection (3m & 15m) if applicable */}
                               {isSelected && t.ikit_applicable === 1 && (
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                  <span className="text-[10px] text-muted-foreground">I-Kit:</span>
-                                  <Select
-                                    value={selectedTests[t.id]?.ikit_length || "3.0m"}
-                                    onValueChange={(val) => handleIkitChange(t.id, val || "3.0m")}
-                                  >
-                                    <SelectTrigger className="h-7 w-20 text-[11px]">
-                                      <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      <SelectItem value="3.0m" className="text-xs">3.0m</SelectItem>
-                                      <SelectItem value="5.0m" className="text-xs">5.0m</SelectItem>
-                                      <SelectItem value="7.5m" className="text-xs">7.5m</SelectItem>
-                                      <SelectItem value="10.0m" className="text-xs">10.0m</SelectItem>
-                                    </SelectContent>
-                                  </Select>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span className="text-[10px] text-muted-foreground font-medium">I-Kit:</span>
+                                  {(["3m", "15m"] as const).map((len) => {
+                                    const checked = (selectedTests[t.id]?.ikit_lengths || []).includes(len);
+                                    return (
+                                      <label
+                                        key={len}
+                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-mono font-semibold cursor-pointer select-none transition-colors ${
+                                          checked
+                                            ? "bg-primary/10 border-primary text-primary"
+                                            : "bg-background border-border text-muted-foreground hover:text-foreground"
+                                        }`}
+                                      >
+                                        <Checkbox
+                                          checked={checked}
+                                          onCheckedChange={() => handleIkitToggle(t.id, len)}
+                                          className="size-3.5"
+                                        />
+                                        <span>{len}</span>
+                                      </label>
+                                    );
+                                  })}
                                 </div>
                               )}
                             </div>
@@ -1155,8 +1206,8 @@ function RaiseRequestContent() {
                   <span className="font-medium text-foreground">{criticality}</span>
                 </div>
                 <div className="flex justify-between py-1 border-b">
-                  <span className="text-muted-foreground">Selected Tests:</span>
-                  <span className="font-bold text-primary">{Object.keys(selectedTests).length}</span>
+                  <span className="text-muted-foreground">Selected Test Runs:</span>
+                  <span className="font-bold text-primary">{totalSelectedRuns}</span>
                 </div>
               </div>
 
