@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { resolveOrCreateProductModel } from '@/lib/models';
 
 export async function GET(
   request: NextRequest,
@@ -324,6 +325,8 @@ export async function PATCH(
 
       const {
         model_id,
+        model_no,
+        model_name,
         sample_count,
         product_make,
         criticality,
@@ -345,6 +348,18 @@ export async function PATCH(
         part,
         tests: testItems,
       } = body;
+
+      const effectiveSubmissionType = submission_type || req.submission_type;
+      const resolvedModelId =
+        effectiveSubmissionType === 'product'
+          ? await resolveOrCreateProductModel({
+              modelId: model_id,
+              modelNo: model_no,
+              modelName: model_name,
+              brand: product_make,
+              userId: Number(userId) || 1,
+            })
+          : null;
 
       // 1. Update fields if provided
       await query(
@@ -370,7 +385,7 @@ export async function PATCH(
              updated_by = ?, updated_at = NOW()
          WHERE id = ?`,
         [
-          model_id ? Number(model_id) : null,
+          resolvedModelId,
           sample_count ? Math.max(1, Number(sample_count)) : null,
           product_make?.trim() || null,
           criticality || null,

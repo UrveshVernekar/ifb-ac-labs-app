@@ -12,6 +12,7 @@ export interface TimelineCalendarProps {
   zoom?: "day" | "week" | "month";
   anchor?: Date;
   compact?: boolean;
+  fullscreen?: boolean;
   readonly?: boolean;
   filter?: {
     model?: string;
@@ -29,6 +30,7 @@ export function TimelineCalendar({
   zoom = "week",
   anchor = new Date(),
   compact = false,
+  fullscreen = false,
   readonly = false,
   filter,
   onBlockClick,
@@ -225,7 +227,10 @@ export function TimelineCalendar({
       <div
         ref={containerRef}
         className="overflow-x-auto overflow-y-auto"
-        style={{ maxHeight: compact ? "340px" : "calc(100vh - 290px)", minHeight: "220px" }}
+        style={{
+          maxHeight: fullscreen ? "calc(100vh - 155px)" : compact ? "340px" : "calc(100vh - 290px)",
+          minHeight: "220px",
+        }}
       >
         <div className="relative" style={{ width: `${totalWidth + 140}px`, minWidth: "100%" }}>
           {/* Header Axis */}
