@@ -74,10 +74,12 @@ export async function GET(request: NextRequest) {
       ORDER BY sb.planned_start ASC
     `, [labId]);
 
-    // Attach plan history and delay logs to each block
+    // Attach plan history, delay logs, and request attachments to each block
     const blockIds = rawBlocks.map((b) => Number(b.id));
+    const requestIds = Array.from(new Set(rawBlocks.map((b) => Number(b.request_id)).filter(Boolean)));
     const historyMap = new Map<number, any[]>();
     const delayMap = new Map<number, any[]>();
+    const attachmentMap = new Map<number, any[]>();
 
     if (blockIds.length > 0) {
       const placeholders = blockIds.map(() => '?').join(',');
@@ -110,10 +112,27 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    if (requestIds.length > 0) {
+      const reqPlaceholders = requestIds.map(() => '?').join(',');
+      const attRows: any[] = await query(
+        `SELECT id, request_id, file_name, original_name, mime_type, file_size, created_at
+         FROM test_request_attachment
+         WHERE request_id IN (${reqPlaceholders}) AND active = 1
+         ORDER BY id ASC`,
+        requestIds
+      );
+      for (const a of attRows) {
+        const list = attachmentMap.get(a.request_id) || [];
+        list.push(a);
+        attachmentMap.set(a.request_id, list);
+      }
+    }
+
     const blocks = rawBlocks.map((b) => ({
       ...b,
       history: historyMap.get(b.id) || [],
       delays: delayMap.get(b.id) || [],
+      attachments: b.request_id ? attachmentMap.get(b.request_id) || [] : [],
     }));
 
     // 2. Facilities

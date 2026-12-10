@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { resolveOrCreateProductModel } from '@/lib/models';
+import { AUTH_COOKIE_NAME, verifyJwtToken } from '@/lib/auth';
 
 export async function GET(
   request: NextRequest,
@@ -48,6 +49,15 @@ export async function GET(
     // 2b. Fetch part details (if part submission)
     const partRows = await query<any[]>(
       `SELECT id, part_no, part_name, sample_qty, is_reserved, supplier_name, supplier_location FROM test_request_part WHERE request_id = ? AND active = 1 LIMIT 1`,
+      [requestId]
+    );
+
+    // 2c. Fetch attachments
+    const attachments = await query<any[]>(
+      `SELECT id, request_id, file_name, original_name, mime_type, file_size, created_at
+       FROM test_request_attachment
+       WHERE request_id = ? AND active = 1
+       ORDER BY id ASC`,
       [requestId]
     );
 
@@ -162,7 +172,7 @@ export async function GET(
     const approvals = await query<any[]>(
       `
       SELECT 
-        rah.id, rah.approval_stage, rah.cycle_number, rah.role_code,
+        rah.id, rah.approval_stage, rah.cycle_number, rah.role_code, rah.approver_id,
         rah.decision, rah.comment, rah.action_timestamp,
         u.full_name AS approver_name
       FROM request_approval_history rah
@@ -252,6 +262,7 @@ export async function GET(
       ...testReq,
       serials,
       part: partRows[0] || null,
+      attachments,
       items,
       approvals,
       ncrs,
@@ -314,19 +325,37 @@ export async function PATCH(
     }
 
     if (action === 'submit_draft' || action === 'update_draft') {
-      const reqRows: any[] = await query(`SELECT id, request_no, lab_id, requestor_id, state FROM test_request WHERE id = ?`, [requestId]);
+      const reqRows: any[] = await query(`SELECT id, request_no, lab_id, requestor_id, state, submission_type, rd_approver_id FROM test_request WHERE id = ?`, [requestId]);
       if (!reqRows.length) {
         return NextResponse.json({ error: 'Request not found' }, { status: 404 });
       }
       const req = reqRows[0];
-      if (req.state !== 'DRAFT') {
-        return NextResponse.json({ error: 'Only draft requisitions can be edited or submitted' }, { status: 400 });
+      if (!['DRAFT', 'RETURNED'].includes(req.state)) {
+        return NextResponse.json({ error: 'Only draft or returned requisitions can be edited or submitted' }, { status: 400 });
+      }
+
+      const token = request.cookies.get(AUTH_COOKIE_NAME)?.value;
+      const authPayload = token ? await verifyJwtToken(token) : null;
+      const actingUserId = authPayload?.userId ?? userId;
+      const actingUsers: any[] = actingUserId
+        ? await query(
+            `SELECT u.id, rm.role_code FROM user_master u LEFT JOIN role_master rm ON u.role_id = rm.id WHERE u.id = ? AND u.active = 1 LIMIT 1`,
+            [actingUserId]
+          )
+        : [];
+      const actingRole = actingUsers[0]?.role_code;
+      if (actingRole !== 'SUPER_ADMIN' && Number(req.requestor_id) !== Number(actingUserId)) {
+        return NextResponse.json(
+          { error: 'Only the original requestor or Super Admin can edit or resubmit this requisition' },
+          { status: 403 }
+        );
       }
 
       const {
         model_id,
         model_no,
         model_name,
+        rd_approver_id,
         sample_count,
         product_make,
         criticality,
@@ -365,6 +394,7 @@ export async function PATCH(
       await query(
         `UPDATE test_request 
          SET model_id = ?,
+             rd_approver_id = COALESCE(?, rd_approver_id),
              sample_count = COALESCE(?, sample_count),
              product_make = COALESCE(?, product_make),
              criticality = COALESCE(?, criticality),
@@ -386,6 +416,7 @@ export async function PATCH(
          WHERE id = ?`,
         [
           resolvedModelId,
+          rd_approver_id ? Number(rd_approver_id) : null,
           sample_count ? Math.max(1, Number(sample_count)) : null,
           product_make?.trim() || null,
           criticality || null,
@@ -466,26 +497,37 @@ export async function PATCH(
           [userId, requestId]
         );
 
-        // Initialize stage-gate approvals (HOD, RD, LOG) if not already initialized
-        const existingApprovals: any[] = await query(`SELECT id FROM request_approval_history WHERE request_id = ? AND active = 1`, [requestId]);
-        if (!existingApprovals.length) {
-          const hodUser = await query<any[]>(`SELECT user_id FROM lab_user_role WHERE role_id = 2 AND (lab_id = ? OR lab_id IS NULL) LIMIT 1`, [req.lab_id]);
-          const rdUser = await query<any[]>(`SELECT user_id FROM lab_user_role WHERE role_id = 4 AND (lab_id = ? OR lab_id IS NULL) LIMIT 1`, [req.lab_id]);
-          const logUser = await query<any[]>(`SELECT user_id FROM lab_user_role WHERE role_id = 7 AND (lab_id = ? OR lab_id IS NULL) LIMIT 1`, [req.lab_id]);
+        // Deactivate any previous request-stage approvals (e.g. from a RETURNED cycle) and create fresh cycle
+        await query(
+          `UPDATE request_approval_history SET active = 0 WHERE request_id = ? AND approval_stage = 'request' AND active = 1`,
+          [requestId]
+        );
+        const cycleRows: any[] = await query(
+          `SELECT COALESCE(MAX(cycle_number), 0) + 1 AS next_cycle FROM request_approval_history WHERE request_id = ? AND approval_stage = 'request'`,
+          [requestId]
+        );
+        const nextCycle = cycleRows[0]?.next_cycle || 1;
 
-          const approverRoles = [
-            { role: 'HOD', id: hodUser[0]?.user_id || 2 },
-            { role: 'RD', id: rdUser[0]?.user_id || 5 },
-            { role: 'LOG', id: logUser[0]?.user_id || 6 },
-          ];
+        const hodUser = await query<any[]>(`SELECT user_id FROM lab_user_role WHERE role_id = 2 AND (lab_id = ? OR lab_id IS NULL) LIMIT 1`, [req.lab_id]);
+        const rdUser = await query<any[]>(`SELECT user_id FROM lab_user_role WHERE role_id = 4 AND (lab_id = ? OR lab_id IS NULL) LIMIT 1`, [req.lab_id]);
+        const logUser = await query<any[]>(`SELECT user_id FROM lab_user_role WHERE role_id = 7 AND (lab_id = ? OR lab_id IS NULL) LIMIT 1`, [req.lab_id]);
 
-          for (const ar of approverRoles) {
-            await query(
-              `INSERT INTO request_approval_history (request_id, approval_stage, cycle_number, role_code, approver_id, decision, created_by, created_at)
-               VALUES (?, 'request', 1, ?, ?, 'pending', ?, NOW())`,
-              [requestId, ar.role, ar.id, userId || req.requestor_id]
-            );
-          }
+        const effectiveRdApproverId = rd_approver_id
+          ? Number(rd_approver_id)
+          : req.rd_approver_id || rdUser[0]?.user_id || 5;
+
+        const approverRoles = [
+          { role: 'HOD', id: hodUser[0]?.user_id || 2 },
+          { role: 'RD', id: effectiveRdApproverId },
+          { role: 'LOG', id: logUser[0]?.user_id || 6 },
+        ];
+
+        for (const ar of approverRoles) {
+          await query(
+            `INSERT INTO request_approval_history (request_id, approval_stage, cycle_number, role_code, approver_id, decision, created_by, created_at)
+             VALUES (?, 'request', ?, ?, ?, 'pending', ?, NOW())`,
+            [requestId, nextCycle, ar.role, ar.id, userId || req.requestor_id]
+          );
         }
 
         await query(

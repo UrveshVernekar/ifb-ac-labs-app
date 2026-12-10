@@ -8,6 +8,7 @@ import { useNotification } from "@/hooks/use-notification";
 import { PageHeader } from "@/components/common/layout/page-header";
 import { StatusBadge } from "@/components/common/layout/status-badge";
 import { AppDialog, ConfirmDialog } from "@/components/common/dialog/app-dialog";
+import { RequestAttachmentsList } from "@/components/requests/request-attachments-list";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -140,12 +141,30 @@ export default function RequestDetailClient({ id }: { id: string }) {
   const unscheduledCount = uniqueItems.filter((item) => item.status === "unscheduled").length;
 
   const isApprovableState = ["PENDING", "REAPPROVAL", "REPORT_PENDING"].includes(requestData?.state || "");
-  const pendingApproval = isApprovableState
-    ? requestData?.approvals?.find((a: any) => a.decision === "pending")
-    : undefined;
-  const canApprove =
-    Boolean(isApprovableState && pendingApproval) &&
-    (effectiveRole === "SUPER_ADMIN" || effectiveRole === pendingApproval?.role_code);
+  const pendingApproval = (() => {
+    if (!isApprovableState) return undefined;
+    const pendingList = (requestData?.approvals || []).filter((a: any) => a.decision === "pending");
+    if (pendingList.length === 0) return undefined;
+    return (
+      pendingList.find((a: any) =>
+        a.role_code === "RD"
+          ? Number(a.approver_id) === Number(user?.id)
+          : effectiveRole === "SUPER_ADMIN" || effectiveRole === a.role_code
+      ) || pendingList[0]
+    );
+  })();
+  const canApprove = Boolean(
+    isApprovableState &&
+      pendingApproval &&
+      (pendingApproval.role_code === "RD"
+        ? Number((pendingApproval as any).approver_id) === Number(user?.id)
+        : effectiveRole === "SUPER_ADMIN" || effectiveRole === pendingApproval?.role_code)
+  );
+  const canEditDraftOrReturned = Boolean(
+    requestData &&
+      ["DRAFT", "RETURNED"].includes(requestData.state) &&
+      (effectiveRole === "SUPER_ADMIN" || Number(requestData.requestor_id) === Number(user?.id))
+  );
 
   const handleApprovalSubmit = async () => {
     if (!pendingApproval || !approvalActionType) return;
@@ -512,18 +531,47 @@ export default function RequestDetailClient({ id }: { id: string }) {
       </div>
 
       {/* Draft Requisition Banner */}
-      {requestData.state === "DRAFT" && (
-        <div className="bg-blue-50/90 dark:bg-blue-950/30 border border-blue-200/90 dark:border-blue-800/60 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xs">
+      {/* Draft / Returned Action Banner */}
+      {canEditDraftOrReturned && requestData && (
+        <div
+          className={`${
+            requestData.state === "RETURNED"
+              ? "bg-amber-50/90 dark:bg-amber-950/30 border-amber-200/90 dark:border-amber-800/60"
+              : "bg-blue-50/90 dark:bg-blue-950/30 border-blue-200/90 dark:border-blue-800/60"
+          } border rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xs`}
+        >
           <div className="flex items-start gap-3">
-            <div className="h-9 w-9 rounded-full bg-blue-100 dark:bg-blue-900/50 flex items-center justify-center shrink-0 text-blue-700 dark:text-blue-300 mt-0.5">
+            <div
+              className={`h-9 w-9 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
+                requestData.state === "RETURNED"
+                  ? "bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300"
+                  : "bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300"
+              }`}
+            >
               <FileText className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-xs font-bold text-blue-950 dark:text-blue-200 uppercase tracking-wider">
-                This Requisition is Saved as a Draft
+              <h3
+                className={`text-xs font-bold uppercase tracking-wider ${
+                  requestData.state === "RETURNED"
+                    ? "text-amber-950 dark:text-amber-200"
+                    : "text-blue-950 dark:text-blue-200"
+                }`}
+              >
+                {requestData.state === "RETURNED"
+                  ? "Requisition Returned for Revision"
+                  : "This Requisition is Saved as a Draft"}
               </h3>
-              <p className="text-xs text-blue-800/90 dark:text-blue-300/80 mt-0.5">
-                This requisition has not been officially submitted yet. Stage-gate approvals (HOD, R&D, Logistics) and lab scheduling will begin once you submit it.
+              <p
+                className={`text-xs mt-0.5 ${
+                  requestData.state === "RETURNED"
+                    ? "text-amber-800/90 dark:text-amber-300/80"
+                    : "text-blue-800/90 dark:text-blue-300/80"
+                }`}
+              >
+                {requestData.state === "RETURNED"
+                  ? "Review the approver remarks below, edit the requisition details, and resubmit for approval."
+                  : "This requisition has not been officially submitted yet. Stage-gate approvals (HOD, R&D, Logistics) and lab scheduling will begin once you submit it."}
               </p>
             </div>
           </div>
@@ -535,7 +583,7 @@ export default function RequestDetailClient({ id }: { id: string }) {
               onClick={() => router.push(`/requests/raise?draftId=${requestData.id}`)}
             >
               <Edit3 className="h-3.5 w-3.5" />
-              <span>Edit Draft</span>
+              <span>{requestData.state === "RETURNED" ? "Edit & Resubmit" : "Edit Draft"}</span>
             </Button>
             <Button
               size="sm"
@@ -544,7 +592,7 @@ export default function RequestDetailClient({ id }: { id: string }) {
               onClick={handleSubmitDraft}
             >
               <Send className="h-3.5 w-3.5" />
-              <span>Submit Requisition</span>
+              <span>{requestData.state === "RETURNED" ? "Resubmit Requisition" : "Submit Requisition"}</span>
             </Button>
           </div>
         </div>
@@ -993,6 +1041,17 @@ export default function RequestDetailClient({ id }: { id: string }) {
                 )}
               </dl>
             </div>
+          </div>
+
+          {/* Attachments Card */}
+          <div className="bg-card border rounded-lg p-4 space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground border-b pb-2">
+              Request Attachments ({(requestData as any).attachments?.length || 0})
+            </h3>
+            <RequestAttachmentsList
+              requestId={requestData.id}
+              attachments={(requestData as any).attachments || []}
+            />
           </div>
         </TabsContent>
 

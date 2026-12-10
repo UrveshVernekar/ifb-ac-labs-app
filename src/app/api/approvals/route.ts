@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
 
     // Ensure the parent request is still in an approvable state
     const checkRows: any[] = await query(
-      `SELECT rah.request_id, rah.approval_stage, tr.state
+      `SELECT rah.request_id, rah.approval_stage, rah.role_code, rah.approver_id, tr.state
        FROM request_approval_history rah
        JOIN test_request tr ON rah.request_id = tr.id
        WHERE rah.id = ? AND rah.active = 1
@@ -58,11 +58,19 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Approval record not found or already closed' }, { status: 404 });
     }
 
-    const { request_id, approval_stage, state } = checkRows[0];
+    const { request_id, approval_stage, role_code, approver_id: assignedApproverId, state } = checkRows[0];
     if (!['PENDING', 'REAPPROVAL', 'REPORT_PENDING'].includes(state)) {
       return NextResponse.json(
         { error: `Cannot evaluate approval: requisition is already in ${state} state.` },
         { status: 400 }
+      );
+    }
+
+    // For R&D approval, only the specifically assigned R&D approver is eligible
+    if (role_code === 'RD' && Number(approver_id) !== Number(assignedApproverId)) {
+      return NextResponse.json(
+        { error: 'Access denied. Only the assigned R&D approver can evaluate this request.' },
+        { status: 403 }
       );
     }
 

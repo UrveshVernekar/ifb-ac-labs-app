@@ -1325,6 +1325,7 @@ CREATE TABLE `test_request` (
   `need_by_date` date DEFAULT NULL,
   `submission_type` enum('product','part') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'product',
   `model_id` bigint unsigned DEFAULT NULL,
+  `rd_approver_id` bigint unsigned DEFAULT NULL,
   `sample_count` int unsigned NOT NULL DEFAULT '1',
   `product_make` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT 'IFB',
   `reservation_no` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
