@@ -9,6 +9,7 @@ import { useNotification } from "@/hooks/use-notification";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { AppDialog, ConfirmDialog } from "@/components/common/dialog/app-dialog";
+import { RequestAttachmentsList } from "@/components/requests/request-attachments-list";
 import {
   X,
   ArrowRight,
@@ -172,13 +173,29 @@ export function ApprovalDrawer({
     if (approval && (approval.approval_id || approval.decision === "pending")) {
       return approval;
     }
-    return details?.approvals?.find((a: any) => a.decision === "pending") || null;
-  }, [isApprovableState, approval, details?.approvals]);
+    const pendingList = (details?.approvals || []).filter((a: any) => a.decision === "pending");
+    if (pendingList.length === 0) return null;
+    const myPending = pendingList.find((a: any) =>
+      a.role_code === "RD"
+        ? Number(a.approver_id) === Number(user?.id)
+        : effectiveRole === "SUPER_ADMIN" || effectiveRole === a.role_code
+    );
+    return myPending || pendingList[0];
+  }, [isApprovableState, approval, details?.approvals, user?.id, effectiveRole]);
+
+  const effectiveRequestorId = details?.requestor_id ?? request?.requestor_id;
+  const canEditDraftOrReturned = Boolean(
+    (currentReqState === "DRAFT" || currentReqState === "RETURNED") &&
+    (effectiveRole === "SUPER_ADMIN" ||
+      (effectiveRequestorId && Number(effectiveRequestorId) === Number(user?.id)))
+  );
 
   const canApprove = Boolean(
     isApprovableState &&
     pendingApproval &&
-    (effectiveRole === "SUPER_ADMIN" || effectiveRole === pendingApproval.role_code)
+    (pendingApproval.role_code === "RD"
+      ? Number(pendingApproval.approver_id) === Number(user?.id)
+      : effectiveRole === "SUPER_ADMIN" || effectiveRole === pendingApproval.role_code)
   );
 
   const handleDecision = async (decision: "approved" | "returned" | "rejected") => {
@@ -520,6 +537,20 @@ export function ApprovalDrawer({
             </div>
           </div>
 
+          {/* Attachments */}
+          {Array.isArray(details?.attachments) && details.attachments.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                Attachments ({details.attachments.length})
+              </h3>
+              <RequestAttachmentsList
+                requestId={Number(effectiveRequestId)}
+                attachments={details.attachments}
+                compact={true}
+              />
+            </div>
+          )}
+
           {/* Approval Trail */}
           <div className="space-y-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
@@ -640,7 +671,7 @@ export function ApprovalDrawer({
                 <span>Approve Requisition</span>
               </Button>
             </>
-          ) : state === "DRAFT" ? (
+          ) : canEditDraftOrReturned ? (
             <>
               <div className="flex items-center gap-2">
                 <Button
@@ -663,7 +694,7 @@ export function ApprovalDrawer({
                   className="h-8 px-3 text-xs text-blue-600 border-blue-300 dark:border-blue-800 hover:bg-blue-50 dark:hover:bg-blue-950/40 gap-1.5 cursor-pointer"
                 >
                   <Edit3 className="h-3.5 w-3.5" />
-                  <span>Edit Draft</span>
+                  <span>{state === "RETURNED" ? "Edit & Resubmit" : "Edit Draft"}</span>
                 </Button>
               </div>
 
@@ -675,7 +706,7 @@ export function ApprovalDrawer({
                 className="h-8 px-4 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold gap-1.5 shadow-xs cursor-pointer"
               >
                 <Send className="h-3.5 w-3.5" />
-                <span>Submit Requisition</span>
+                <span>{state === "RETURNED" ? "Resubmit Requisition" : "Submit Requisition"}</span>
               </Button>
             </>
           ) : (

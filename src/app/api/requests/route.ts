@@ -51,6 +51,7 @@ export async function POST(request: NextRequest) {
       model_id,
       model_no,
       model_name,
+      rd_approver_id,
       sample_count = 1,
       product_make = 'IFB',
       reservation_no,
@@ -111,7 +112,8 @@ export async function POST(request: NextRequest) {
     // Update extended request metadata columns
     await query(
       `UPDATE test_request
-       SET sample_count = ?,
+       SET rd_approver_id = ?,
+           sample_count = ?,
            product_make = ?,
            reservation_date = ?,
            sample_posting = ?,
@@ -121,6 +123,7 @@ export async function POST(request: NextRequest) {
            full_loaded_remarks = ?
        WHERE id = ?`,
       [
+        rd_approver_id ? Number(rd_approver_id) : null,
         Math.max(1, Number(sample_count) || 1),
         product_make?.trim() || 'IFB',
         reservation_date || null,
@@ -181,7 +184,7 @@ export async function POST(request: NextRequest) {
 
       const approverRoles = [
         { role: 'HOD', id: hodUser[0]?.user_id || 2 },
-        { role: 'RD', id: rdUser[0]?.user_id || 5 },
+        { role: 'RD', id: rd_approver_id ? Number(rd_approver_id) : (rdUser[0]?.user_id || 5) },
         { role: 'LOG', id: logUser[0]?.user_id || 6 },
       ];
 

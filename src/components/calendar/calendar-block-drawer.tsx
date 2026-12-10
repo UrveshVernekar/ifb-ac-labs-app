@@ -10,6 +10,7 @@ import { LabFacility } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/common/dialog/app-dialog";
+import { RequestAttachmentsList } from "@/components/requests/request-attachments-list";
 import {
   X,
   Lock,
@@ -429,6 +430,20 @@ export function CalendarBlockDrawer({
                     </div>
                   </div>
                 )}
+              </div>
+            )}
+
+            {/* Attachments Section */}
+            {block.request_id && Array.isArray(block.attachments) && block.attachments.length > 0 && (
+              <div className="space-y-2 pt-3 border-t">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Request Attachments ({block.attachments.length})
+                </h3>
+                <RequestAttachmentsList
+                  requestId={Number(block.request_id)}
+                  attachments={block.attachments}
+                  compact={true}
+                />
               </div>
             )}
 

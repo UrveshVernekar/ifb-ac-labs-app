@@ -18,7 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Loader2, Send, Save, ArrowLeft, ChevronDown, ChevronRight } from "lucide-react";
+import { Loader2, Send, Save, ArrowLeft, ChevronDown, ChevronRight, Paperclip, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 
 function RaiseRequestContent() {
@@ -26,7 +26,7 @@ function RaiseRequestContent() {
   const searchParams = useSearchParams();
   const draftId = searchParams.get("draftId");
 
-  const { user, activeLab } = useAuth();
+  const { user, activeLab, effectiveRole } = useAuth();
   const { notify } = useNotification();
 
   const [loading, setLoading] = useState(false);
@@ -35,6 +35,11 @@ function RaiseRequestContent() {
 
   const [models, setModels] = useState<any[]>([]);
   const [tests, setTests] = useState<any[]>([]);
+  const [rdApprovers, setRdApprovers] = useState<any[]>([]);
+  const [rdApproverId, setRdApproverId] = useState<string>("");
+  const [draftState, setDraftState] = useState<string>("DRAFT");
+  const [existingAttachments, setExistingAttachments] = useState<any[]>([]);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
 
   // Form State
   const [submissionType, setSubmissionType] = useState<"product" | "part">("product");
@@ -81,9 +86,10 @@ function RaiseRequestContent() {
     async function fetchMasters() {
       try {
         const labId = activeLab?.id || 1;
-        const [modelsRes, testsRes] = await Promise.all([
+        const [modelsRes, testsRes, rdRes] = await Promise.all([
           fetch("/api/models"),
           fetch(`/api/tests?labId=${labId}`),
+          fetch("/api/users/rd"),
         ]);
 
         if (modelsRes.ok) {
@@ -94,6 +100,14 @@ function RaiseRequestContent() {
         if (testsRes.ok) {
           const t = await testsRes.json();
           setTests(t);
+        }
+
+        if (rdRes.ok) {
+          const rds = await rdRes.json();
+          setRdApprovers(rds);
+          if (rds.length === 1) {
+            setRdApproverId((prev) => prev || String(rds[0].id));
+          }
         }
       } catch (err) {
         console.error("Failed to load masters:", err);
@@ -113,7 +127,19 @@ function RaiseRequestContent() {
         if (res.ok) {
           const d = await res.json();
           if (!isMounted) return;
+          if (user && effectiveRole !== "SUPER_ADMIN" && Number(d.requestor_id) !== Number(user.id)) {
+            notify({
+              type: "ERROR",
+              title: "Access Denied",
+              message: "Only the original requestor or Super Admin can edit this requisition.",
+            });
+            router.replace(`/requests/${draftId}`);
+            return;
+          }
           setDraftNo(d.request_no);
+          if (d.state) setDraftState(d.state);
+          if (d.rd_approver_id) setRdApproverId(String(d.rd_approver_id));
+          if (Array.isArray(d.attachments)) setExistingAttachments(d.attachments);
           if (d.submission_type) setSubmissionType(d.submission_type);
           if (d.model_code) setModelNo(d.model_code);
           if (d.model_name) setModelName(d.model_name);
@@ -380,6 +406,7 @@ function RaiseRequestContent() {
       if (!partNo.trim()) newErrors.partNo = "Part number is required";
       if (!partName.trim()) newErrors.partName = "Part name is required";
     }
+    if (!rdApproverId) newErrors.rdApproverId = "Please select an R&D Approver";
     if (!purpose.trim()) newErrors.purpose = "Requisition purpose is required";
     if (eventType === "Others" && !eventOther.trim()) {
       newErrors.eventOther = "Please specify the test event";
@@ -435,6 +462,20 @@ function RaiseRequestContent() {
         return [{ test_id: Number(tid), ikit_length: "3m" }];
       });
 
+      const uploadPendingFiles = async (targetRequestId: number) => {
+        if (pendingFiles.length === 0) return;
+        const fd = new FormData();
+        pendingFiles.forEach((f) => fd.append("files", f));
+        const upRes = await fetch(`/api/requests/${targetRequestId}/attachments`, {
+          method: "POST",
+          body: fd,
+        });
+        if (!upRes.ok) {
+          const errJson = await upRes.json().catch(() => ({}));
+          throw new Error(errJson.error || "Failed to upload attachments");
+        }
+      };
+
       if (draftId) {
         const payload = {
           action: isDraft ? "update_draft" : "submit_draft",
@@ -444,6 +485,7 @@ function RaiseRequestContent() {
           submission_type: submissionType,
           model_no: submissionType === "product" ? modelNo.trim() : null,
           model_name: submissionType === "product" ? modelName.trim() : null,
+          rd_approver_id: rdApproverId ? Number(rdApproverId) : null,
           sample_count: submissionType === "product" ? sampleCount : partSamples,
           product_make: productMake.trim() || "IFB",
           reservation_no: reservationNo.trim() || null,
@@ -474,6 +516,8 @@ function RaiseRequestContent() {
           throw new Error(errJson.error || (isDraft ? "Failed to save draft" : "Failed to submit draft"));
         }
 
+        await uploadPendingFiles(Number(draftId));
+
         notify({
           type: "SUCCESS",
           title: isDraft ? "Draft Saved" : "Requisition Submitted",
@@ -492,6 +536,7 @@ function RaiseRequestContent() {
           submission_type: submissionType,
           model_no: submissionType === "product" ? modelNo.trim() : null,
           model_name: submissionType === "product" ? modelName.trim() : null,
+          rd_approver_id: rdApproverId ? Number(rdApproverId) : null,
           sample_count: submissionType === "product" ? sampleCount : partSamples,
           product_make: productMake.trim() || "IFB",
           reservation_no: reservationNo.trim() || null,
@@ -525,6 +570,10 @@ function RaiseRequestContent() {
 
         const json = await res.json();
         const createdId = json.id || json.request_id;
+
+        if (createdId) {
+          await uploadPendingFiles(Number(createdId));
+        }
 
         notify({
           type: "SUCCESS",
@@ -623,7 +672,7 @@ function RaiseRequestContent() {
               </div>
             </CardHeader>
             <CardContent className="p-4 space-y-5">
-              {/* Top Row: Criticality */}
+              {/* Top Row: Criticality & R&D Approver */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <FormField label="Requisition Criticality" required>
                   <Select value={criticality} onValueChange={(v) => setCriticality(v || "Medium")}>
@@ -635,6 +684,27 @@ function RaiseRequestContent() {
                       <SelectItem value="Medium" className="text-xs">Medium</SelectItem>
                       <SelectItem value="High" className="text-xs">High</SelectItem>
                       <SelectItem value="Urgent" className="text-xs">Urgent</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </FormField>
+
+                <FormField label="R&D Approver" required error={errors.rdApproverId}>
+                  <Select value={rdApproverId} onValueChange={(v) => setRdApproverId(v || "")}>
+                    <SelectTrigger className="h-9 text-xs">
+                      <SelectValue placeholder="Select R&D Approver...">
+                        {(val) => {
+                          if (!val) return "Select R&D Approver...";
+                          const u = rdApprovers.find((r) => String(r.id) === String(val));
+                          return u ? `${u.full_name} (${u.employee_code})` : val;
+                        }}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {rdApprovers.map((u) => (
+                        <SelectItem key={u.id} value={String(u.id)} className="text-xs">
+                          {u.full_name} ({u.employee_code})
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </FormField>
@@ -985,6 +1055,80 @@ function RaiseRequestContent() {
                   />
                 </FormField>
               </div>
+
+              {/* File Attachments (PDF, Word, Excel, PPT, Images) */}
+              <div className="space-y-2.5 pt-3 border-t">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                    <Paperclip className="h-3.5 w-3.5 text-primary" />
+                    <span>Attachments (PDF, Word, Excel, PPT, Images)</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border bg-background hover:bg-muted text-xs font-medium cursor-pointer transition-colors">
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>Add Files</span>
+                    <input
+                      type="file"
+                      multiple
+                      accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const files = Array.from(e.target.files || []);
+                        if (files.length > 0) {
+                          setPendingFiles((prev) => [...prev, ...files]);
+                        }
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                </div>
+
+                {(existingAttachments.length > 0 || pendingFiles.length > 0) && (
+                  <div className="space-y-1.5">
+                    {existingAttachments.map((att) => (
+                      <div
+                        key={`existing-${att.id}`}
+                        className="flex items-center justify-between gap-2 rounded-md border bg-muted/20 px-2.5 py-1.5 text-xs"
+                      >
+                        <span className="truncate font-medium text-foreground">{att.original_name}</span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={async () => {
+                            if (!draftId) return;
+                            await fetch(`/api/requests/${draftId}/attachments/${att.id}`, {
+                              method: "DELETE",
+                            });
+                            setExistingAttachments((prev) => prev.filter((a) => a.id !== att.id));
+                          }}
+                          className="h-6 px-2 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </Button>
+                      </div>
+                    ))}
+                    {pendingFiles.map((file, idx) => (
+                      <div
+                        key={`pending-${idx}-${file.name}`}
+                        className="flex items-center justify-between gap-2 rounded-md border border-dashed border-primary/40 bg-primary/5 px-2.5 py-1.5 text-xs"
+                      >
+                        <span className="truncate font-medium text-foreground">
+                          {file.name} <span className="text-[10px] text-muted-foreground">(ready to upload)</span>
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
+                          className="h-6 px-2 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </CardContent>
           </Card>
 
@@ -1218,7 +1362,7 @@ function RaiseRequestContent() {
                   className="w-full gap-2 text-xs shadow-xs"
                 >
                   {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                  <span>{draftId ? "Submit Requisition" : "Submit Requisition"}</span>
+                  <span>{draftId && draftState === "RETURNED" ? "Resubmit Requisition" : "Submit Requisition"}</span>
                 </Button>
 
                 <Button

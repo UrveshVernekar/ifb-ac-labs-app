@@ -178,8 +178,30 @@ export default function MyTestsPage() {
       .slice(0, 5);
   }, [blocks, runningOrActiveBlock]);
 
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [facilityFilter, setFacilityFilter] = useState<string>("ALL");
+
   const todayAndUpcomingList = useMemo(() => {
-    return blocks.filter((b) => b.status !== "completed" && b.status !== "cancelled");
+    return blocks.filter((b) => {
+      if (b.status === "completed" || b.status === "cancelled") return false;
+      if (statusFilter !== "ALL" && b.status !== statusFilter) return false;
+      if (facilityFilter !== "ALL" && b.facility_code !== facilityFilter) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.trim().toLowerCase();
+        const hay = `${b.title || ""} ${b.request_no || ""} ${b.model_code || ""} ${b.model_name || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [blocks, statusFilter, facilityFilter, searchQuery]);
+
+  const facilityOptions = useMemo(() => {
+    const set = new Set<string>();
+    blocks.forEach((b) => {
+      if (b.facility_code) set.add(b.facility_code);
+    });
+    return Array.from(set).sort();
   }, [blocks]);
 
   const completedList = useMemo(() => {
@@ -949,16 +971,66 @@ export default function MyTestsPage() {
         <div className="lg:col-span-7 space-y-5">
           {/* TODAY & UPCOMING CARD */}
           <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
-            <div className="p-4 border-b border-border bg-muted/20 flex items-center justify-between">
-              <div>
-                <h2 className="text-sm font-bold text-foreground">Today &amp; upcoming</h2>
-                <p className="text-[11px] text-muted-foreground">
-                  Active testing work orders and scheduled chamber sequences
-                </p>
+            <div className="p-4 border-b border-border bg-muted/20 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-bold text-foreground">Today &amp; upcoming</h2>
+                  <p className="text-[11px] text-muted-foreground">
+                    Active testing work orders and scheduled chamber sequences
+                  </p>
+                </div>
+                <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-primary/10 text-primary">
+                  {todayAndUpcomingList.length}
+                </span>
               </div>
-              <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-primary/10 text-primary">
-                {todayAndUpcomingList.length}
-              </span>
+
+              {/* Filters */}
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <Input
+                  placeholder="Search test, request no., model..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="h-7 text-xs flex-1 min-w-[160px] bg-background"
+                />
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="h-7 px-2 border rounded bg-background text-xs text-foreground"
+                >
+                  <option value="ALL">All Statuses</option>
+                  <option value="planned">Planned</option>
+                  <option value="inprogress">In Progress</option>
+                  <option value="ended">Ended</option>
+                  <option value="delayed">Delayed</option>
+                </select>
+                <select
+                  value={facilityFilter}
+                  onChange={(e) => setFacilityFilter(e.target.value)}
+                  className="h-7 px-2 border rounded bg-background text-xs text-foreground"
+                >
+                  <option value="ALL">All Lines</option>
+                  {facilityOptions.map((fc) => (
+                    <option key={fc} value={fc}>
+                      {fc}
+                    </option>
+                  ))}
+                </select>
+                {(searchQuery || statusFilter !== "ALL" || facilityFilter !== "ALL") && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setStatusFilter("ALL");
+                      setFacilityFilter("ALL");
+                    }}
+                    className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    Clear
+                  </Button>
+                )}
+              </div>
             </div>
 
             {todayAndUpcomingList.length > 0 ? (
