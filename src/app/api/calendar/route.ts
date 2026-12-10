@@ -38,19 +38,21 @@ export async function GET(request: NextRequest) {
     const labId = Number(searchParams.get('labId')) || 1;
 
     // 1. Scheduled Blocks
-    const blocks = await query(`
+    const rawBlocks: any[] = await query(`
       SELECT 
         sb.id, sb.id as block_id, sb.lab_id, sb.facility_id,
         lf.facility_code, lf.facility_name,
         sb.block_kind, sb.title,
         sb.planned_start, sb.planned_end, sb.base_end,
         sb.actual_start, sb.actual_end,
-        sb.status, sb.is_locked,
+        sb.status, sb.is_locked, sb.scheduling_mode,
         u.id as technician_id, u.full_name as technician_name,
         tr.id as request_id, tr.request_no,
+        req_u.full_name as requestor_name,
         pm.model_code, pm.model_name,
         tm.test_code, tm.execution_type,
-        tri.technician_remark, tri.decision as decision_comment,
+        tm.run_minutes, tm.install_minutes, tm.condition_minutes, tm.buffer_minutes,
+        tri.ikit_length, tri.technician_remark, tri.decision as decision_comment,
         COALESCE(SUM(sdl.delay_minutes), 0) as total_delay_minutes,
         MAX(sdl.delay_reason) as delay_reason
       FROM schedule_block sb
@@ -59,15 +61,60 @@ export async function GET(request: NextRequest) {
       LEFT JOIN test_request_item tri ON sb.request_item_id = tri.id
       LEFT JOIN test_master tm ON tri.test_id = tm.id
       LEFT JOIN test_request tr ON tri.request_id = tr.id
+      LEFT JOIN user_master req_u ON tr.requestor_id = req_u.id
       LEFT JOIN product_model pm ON tr.model_id = pm.id
       LEFT JOIN schedule_delay_log sdl ON sb.id = sdl.block_id AND sdl.active = 1
       WHERE sb.lab_id = ? AND sb.active = 1
       GROUP BY 
-        sb.id, lf.facility_code, lf.facility_name, u.id, u.full_name,
-        tr.id, tr.request_no, pm.model_code, pm.model_name,
-        tm.test_code, tm.execution_type, tri.technician_remark, tri.decision
+        sb.id, lf.facility_code, lf.facility_name, sb.scheduling_mode,
+        u.id, u.full_name, tr.id, tr.request_no, req_u.full_name,
+        pm.model_code, pm.model_name, tm.test_code, tm.execution_type,
+        tm.run_minutes, tm.install_minutes, tm.condition_minutes, tm.buffer_minutes,
+        tri.ikit_length, tri.technician_remark, tri.decision
       ORDER BY sb.planned_start ASC
     `, [labId]);
+
+    // Attach plan history and delay logs to each block
+    const blockIds = rawBlocks.map((b) => Number(b.id));
+    const historyMap = new Map<number, any[]>();
+    const delayMap = new Map<number, any[]>();
+
+    if (blockIds.length > 0) {
+      const placeholders = blockIds.map(() => '?').join(',');
+      const histRows: any[] = await query(
+        `SELECT sbh.*, u.full_name AS actor_name
+         FROM schedule_block_history sbh
+         LEFT JOIN user_master u ON sbh.created_by = u.id
+         WHERE sbh.block_id IN (${placeholders})
+         ORDER BY sbh.created_at DESC, sbh.id DESC`,
+        blockIds
+      );
+      for (const h of histRows) {
+        const list = historyMap.get(h.block_id) || [];
+        list.push(h);
+        historyMap.set(h.block_id, list);
+      }
+
+      const delayRows: any[] = await query(
+        `SELECT sdl.*, u.full_name AS logged_by_name
+         FROM schedule_delay_log sdl
+         LEFT JOIN user_master u ON sdl.logged_by = u.id
+         WHERE sdl.block_id IN (${placeholders}) AND sdl.active = 1
+         ORDER BY sdl.logged_at DESC, sdl.id DESC`,
+        blockIds
+      );
+      for (const d of delayRows) {
+        const list = delayMap.get(d.block_id) || [];
+        list.push(d);
+        delayMap.set(d.block_id, list);
+      }
+    }
+
+    const blocks = rawBlocks.map((b) => ({
+      ...b,
+      history: historyMap.get(b.id) || [],
+      delays: delayMap.get(b.id) || [],
+    }));
 
     // 2. Facilities
     const facilities = await query(`
@@ -306,10 +353,25 @@ export async function POST(request: NextRequest) {
 
         if (push) {
           for (const facId of targetFacilityIds) {
+            const lockedOverlaps: any[] = await query(
+              `SELECT id, title
+               FROM schedule_block
+               WHERE facility_id = ? AND active = 1 AND is_locked = 1
+                 AND status NOT IN ('completed', 'cancelled')
+                 AND planned_start < ? AND planned_end > ?`,
+              [facId, endSql, startSql]
+            );
+            if (lockedOverlaps.length > 0) {
+              return NextResponse.json(
+                { error: `Cannot displace locked test "${lockedOverlaps[0].title}". Unlock it first on the Master Calendar.` },
+                { status: 409 }
+              );
+            }
+
             const overlapBlocks: any[] = await query(
               `SELECT id, planned_start, planned_end 
                FROM schedule_block 
-               WHERE facility_id = ? AND active = 1 AND status IN ('planned', 'delayed')
+               WHERE facility_id = ? AND active = 1 AND is_locked = 0 AND status IN ('planned', 'delayed')
                  AND planned_start < ? AND planned_end > ?
                ORDER BY planned_start ASC`,
               [facId, endSql, startSql]
@@ -383,15 +445,186 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    if (action === "delete_block" || action === "cancel_block") {
+    if (action === "toggle_lock") {
+      if (!authPayload || !["SUPER_ADMIN", "INC"].includes(authPayload.roleCode)) {
+        return NextResponse.json(
+          { error: "Access denied. Only Lab Incharge or Super Admin can lock or unlock tests." },
+          { status: 403 }
+        );
+      }
       if (!block_id) {
         return NextResponse.json({ error: "block_id is required" }, { status: 400 });
       }
 
-      const blockRows: any[] = await query(`SELECT request_item_id FROM schedule_block WHERE id = ?`, [block_id]);
-      const itemId = blockRows?.[0]?.request_item_id;
+      const blockRows: any[] = await query(
+        `SELECT id, lab_id, title, is_locked FROM schedule_block WHERE id = ? AND active = 1`,
+        [block_id]
+      );
+      if (!blockRows.length) {
+        return NextResponse.json({ error: "Schedule block not found" }, { status: 404 });
+      }
+      const current = blockRows[0];
+      const nextLocked = body.is_locked !== undefined ? (body.is_locked ? 1 : 0) : (current.is_locked ? 0 : 1);
 
-      await query(`UPDATE schedule_block SET status = 'cancelled', active = 0 WHERE id = ?`, [block_id]);
+      await query(
+        `UPDATE schedule_block SET is_locked = ?, updated_by = ?, updated_at = NOW() WHERE id = ?`,
+        [nextLocked, actorUserId, block_id]
+      );
+
+      await query(
+        `INSERT INTO audit_log (lab_id, user_id, action_name, entity_name, entity_id, reference_no, action_details, created_at)
+         VALUES (?, ?, ?, 'schedule_block', ?, ?, ?, NOW())`,
+        [
+          current.lab_id || 1,
+          actorUserId,
+          nextLocked ? "BLOCK_LOCKED" : "BLOCK_UNLOCKED",
+          block_id,
+          current.title,
+          JSON.stringify({ is_locked: nextLocked }),
+        ]
+      );
+
+      return NextResponse.json({
+        success: true,
+        is_locked: nextLocked,
+        message: nextLocked
+          ? `"${current.title}" is now locked and cannot be moved or rescheduled.`
+          : `"${current.title}" has been unlocked.`,
+      });
+    }
+
+    if (action === "replan_block") {
+      if (!authPayload || !["SUPER_ADMIN", "INC"].includes(authPayload.roleCode)) {
+        return NextResponse.json(
+          { error: "Access denied. Only Lab Incharge or Super Admin can re-plan tests." },
+          { status: 403 }
+        );
+      }
+      if (!block_id || !planned_start) {
+        return NextResponse.json({ error: "block_id and planned_start are required" }, { status: 400 });
+      }
+
+      const blockRows: any[] = await query(
+        `SELECT id, lab_id, facility_id, title, planned_start, planned_end, status, is_locked
+         FROM schedule_block WHERE id = ? AND active = 1`,
+        [block_id]
+      );
+      if (!blockRows.length) {
+        return NextResponse.json({ error: "Schedule block not found" }, { status: 404 });
+      }
+      const blk = blockRows[0];
+
+      if (["inprogress", "ended", "completed", "cancelled"].includes(blk.status)) {
+        return NextResponse.json(
+          { error: `Cannot re-plan a test that is already ${blk.status}.` },
+          { status: 400 }
+        );
+      }
+      if (blk.is_locked) {
+        return NextResponse.json(
+          { error: "This test is locked and cannot be moved or rescheduled. Unlock it first." },
+          { status: 400 }
+        );
+      }
+
+      const oldStartDt = parseIstDate(blk.planned_start);
+      const oldEndDt = parseIstDate(blk.planned_end);
+      const durMs = Math.max(30 * 60 * 1000, oldEndDt.getTime() - oldStartDt.getTime());
+
+      const newStartDt = parseIstDate(planned_start);
+      if (isNaN(newStartDt.getTime())) {
+        return NextResponse.json({ error: "Invalid planned_start date" }, { status: 400 });
+      }
+      const newEndDt = new Date(newStartDt.getTime() + durMs);
+
+      const targetFacId = facility_id ? Number(facility_id) : Number(blk.facility_id);
+      const newStartSql = toIstSqlDatetime(newStartDt);
+      const newEndSql = toIstSqlDatetime(newEndDt);
+      const oldStartSql = toIstSqlDatetime(oldStartDt);
+      const oldEndSql = toIstSqlDatetime(oldEndDt);
+
+      // Prevent overlapping a locked block on the target facility
+      const lockedCollision: any[] = await query(
+        `SELECT id, title FROM schedule_block
+         WHERE facility_id = ? AND id != ? AND active = 1 AND is_locked = 1
+           AND status NOT IN ('completed', 'cancelled')
+           AND planned_start < ? AND planned_end > ?`,
+        [targetFacId, block_id, newEndSql, newStartSql]
+      );
+      if (lockedCollision.length > 0) {
+        return NextResponse.json(
+          { error: `Slot collides with locked test "${lockedCollision[0].title}".` },
+          { status: 409 }
+        );
+      }
+
+      await query(
+        `UPDATE schedule_block
+         SET facility_id = ?, planned_start = ?, planned_end = ?, scheduling_mode = 'manual', updated_by = ?, updated_at = NOW()
+         WHERE id = ?`,
+        [targetFacId, newStartSql, newEndSql, actorUserId, block_id]
+      );
+
+      const reasonText = body.reason?.trim() || "Incharge override — manual re-plan";
+      await query(
+        `INSERT INTO schedule_block_history (block_id, shift_type, old_start, old_end, new_start, new_end, reason, created_by)
+         VALUES (?, 'replan', ?, ?, ?, ?, ?, ?)`,
+        [block_id, oldStartSql, oldEndSql, newStartSql, newEndSql, reasonText, actorUserId]
+      );
+
+      await query(
+        `INSERT INTO audit_log (lab_id, user_id, action_name, entity_name, entity_id, reference_no, action_details, created_at)
+         VALUES (?, ?, 'BLOCK_REPLANNED', 'schedule_block', ?, ?, ?, NOW())`,
+        [
+          blk.lab_id || 1,
+          actorUserId,
+          block_id,
+          blk.title,
+          JSON.stringify({ facility_id: targetFacId, new_start: newStartSql, new_end: newEndSql, reason: reasonText }),
+        ]
+      );
+
+      return NextResponse.json({
+        success: true,
+        message: `Re-planned "${blk.title}" successfully.`,
+      });
+    }
+
+    if (action === "delete_block" || action === "cancel_block") {
+      if (!authPayload || !["SUPER_ADMIN", "INC"].includes(authPayload.roleCode)) {
+        return NextResponse.json(
+          { error: "Access denied. Only Lab Incharge or Super Admin can unschedule tests." },
+          { status: 403 }
+        );
+      }
+      if (!block_id) {
+        return NextResponse.json({ error: "block_id is required" }, { status: 400 });
+      }
+
+      const blockRows: any[] = await query(
+        `SELECT request_item_id, status, is_locked, title FROM schedule_block WHERE id = ?`,
+        [block_id]
+      );
+      if (!blockRows.length) {
+        return NextResponse.json({ error: "Schedule block not found" }, { status: 404 });
+      }
+      const blk = blockRows[0];
+      if (["inprogress", "ended", "completed"].includes(blk.status)) {
+        return NextResponse.json(
+          { error: `Cannot unschedule a test that is currently ${blk.status}.` },
+          { status: 400 }
+        );
+      }
+      if (blk.is_locked) {
+        return NextResponse.json(
+          { error: "This test is locked and cannot be unscheduled. Unlock it first." },
+          { status: 400 }
+        );
+      }
+
+      const itemId = blk.request_item_id;
+
+      await query(`UPDATE schedule_block SET status = 'cancelled', active = 0, updated_by = ? WHERE id = ?`, [actorUserId, block_id]);
 
       if (itemId) {
         await query(`UPDATE test_request_item SET status = 'unscheduled' WHERE id = ?`, [itemId]);

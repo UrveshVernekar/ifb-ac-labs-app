@@ -6,6 +6,7 @@ import { useNotification } from "@/hooks/use-notification";
 import { PageHeader } from "@/components/common/layout/page-header";
 import { DataTable } from "@/components/common/data-table/data-table";
 import { TimelineCalendar } from "@/components/calendar/timeline-calendar";
+import { CalendarBlockDrawer } from "@/components/calendar/calendar-block-drawer";
 import { CalendarLegend } from "@/components/calendar/calendar-legend";
 import { UnscheduledTray } from "@/components/calendar/unscheduled-tray";
 import { ColumnConfig, ScheduleBlock, LabFacility, LabSetting, UnscheduledTestItem } from "@/types";
@@ -42,6 +43,8 @@ export default function CalendarPage() {
   const [anchor, setAnchor] = useState<Date>(new Date());
   const [viewFormat, setViewFormat] = useState<"gantt" | "table">("gantt");
   const [showTray, setShowTray] = useState(true);
+  const [selectedBlock, setSelectedBlock] = useState<ScheduleBlock | null>(null);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const calendarContainerRef = useRef<HTMLDivElement>(null);
 
@@ -502,6 +505,10 @@ export default function CalendarPage() {
                     req: selectedReq,
                     tech: selectedTech,
                   }}
+                  onBlockClick={(blk) => {
+                    setSelectedBlock(blk);
+                    setIsDrawerOpen(true);
+                  }}
                 />
               </div>
 
@@ -575,6 +582,18 @@ export default function CalendarPage() {
           )}
         </div>
       )}
+
+      {/* Block Detail / Re-plan / Lock / Unschedule Drawer */}
+      <CalendarBlockDrawer
+        block={selectedBlock}
+        facilities={facilities}
+        isOpen={isDrawerOpen}
+        onClose={() => {
+          setIsDrawerOpen(false);
+          setSelectedBlock(null);
+        }}
+        onSuccess={fetchCalendar}
+      />
     </div>
   );
 }
