@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo, useRef } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { useNotification } from "@/hooks/use-notification";
 import { PageHeader } from "@/components/common/layout/page-header";
@@ -23,6 +23,8 @@ import {
   Lock,
   Layers,
   Filter,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 
 export default function CalendarPage() {
@@ -40,6 +42,49 @@ export default function CalendarPage() {
   const [anchor, setAnchor] = useState<Date>(new Date());
   const [viewFormat, setViewFormat] = useState<"gantt" | "table">("gantt");
   const [showTray, setShowTray] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const calendarContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      if (!document.fullscreenElement) {
+        setIsFullscreen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && isFullscreen && !document.fullscreenElement) {
+        setIsFullscreen(false);
+      }
+    };
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isFullscreen]);
+
+  const toggleFullscreen = async () => {
+    if (!isFullscreen) {
+      setIsFullscreen(true);
+      try {
+        if (calendarContainerRef.current?.requestFullscreen) {
+          await calendarContainerRef.current.requestFullscreen();
+        }
+      } catch {
+        // CSS fixed-inset fallback already active
+      }
+    } else {
+      setIsFullscreen(false);
+      try {
+        if (document.fullscreenElement && document.exitFullscreen) {
+          await document.exitFullscreen();
+        }
+      } catch {
+        // Ignore if not in native fullscreen
+      }
+    }
+  };
 
   // Dropdown filters
   const [selectedModel, setSelectedModel] = useState<string>("");
@@ -290,7 +335,15 @@ export default function CalendarPage() {
         <div className={`grid grid-cols-1 ${showTray ? "xl:grid-cols-[1fr_300px]" : ""} gap-5 items-start`}>
           {/* Main Gantt Canvas & Toolbar */}
           <div className="space-y-4 min-w-0">
-            <Card className="border shadow-2xs overflow-hidden">
+            <div
+              ref={calendarContainerRef}
+              className={
+                isFullscreen
+                  ? "fixed inset-0 z-[100] bg-background flex flex-col overflow-hidden"
+                  : ""
+              }
+            >
+            <Card className={`border shadow-2xs overflow-hidden ${isFullscreen ? "flex-1 flex flex-col rounded-none border-0" : ""}`}>
               {/* Calendar Toolbar (Facility, Zoom, Nav, Filters) */}
               <div className="p-3 border-b bg-card flex flex-wrap items-center justify-between gap-3 text-xs">
                 {/* Left controls: Facility segment + Zoom segment */}
@@ -409,11 +462,32 @@ export default function CalendarPage() {
                       </option>
                     ))}
                   </select>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={toggleFullscreen}
+                    className="h-7 px-2.5 text-xs gap-1.5 cursor-pointer"
+                    title={isFullscreen ? "Exit Fullscreen (Esc)" : "Fullscreen Calendar"}
+                  >
+                    {isFullscreen ? (
+                      <>
+                        <Minimize2 className="h-3.5 w-3.5" />
+                        <span>Exit Fullscreen</span>
+                      </>
+                    ) : (
+                      <>
+                        <Maximize2 className="h-3.5 w-3.5" />
+                        <span>Fullscreen</span>
+                      </>
+                    )}
+                  </Button>
                 </div>
               </div>
 
               {/* Gantt Calendar View */}
-              <div className="p-3">
+              <div className={`p-3 ${isFullscreen ? "flex-1 min-h-0" : ""}`}>
                 <TimelineCalendar
                   blocks={blocks}
                   facilities={facilities}
@@ -422,6 +496,7 @@ export default function CalendarPage() {
                   zoom={zoom}
                   anchor={anchor}
                   compact={false}
+                  fullscreen={isFullscreen}
                   filter={{
                     model: selectedModel,
                     req: selectedReq,
@@ -435,6 +510,7 @@ export default function CalendarPage() {
                 <CalendarLegend />
               </div>
             </Card>
+            </div>
           </div>
 
           {/* Right-side Unscheduled Tray */}

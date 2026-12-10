@@ -46,6 +46,7 @@ interface ItemAllotState {
   item_id: number;
   test_name: string;
   test_code?: string;
+  ikit_length?: string;
   default_lab: "K" | "H";
   selected: boolean;
   lab: "K" | "H";
@@ -163,6 +164,7 @@ export function AllotTestsDialog({
         item_id: item.id,
         test_name: item.test_name,
         test_code: item.test_code,
+        ikit_length: item.ikit_length,
         default_lab: defLab,
         selected: true,
         lab: defLab,
@@ -707,8 +709,13 @@ export function AllotTestsDialog({
                             <div className="font-semibold text-foreground">
                               {it.test_name}
                             </div>
-                            <div className="text-[10px] text-muted-foreground">
-                              default {it.default_lab === "K" ? "Kinte" : "H&C"}
+                            <div className="text-[10px] text-muted-foreground flex items-center gap-2">
+                              <span>default {it.default_lab === "K" ? "Kinte" : "H&C"}</span>
+                              {it.ikit_length && (
+                                <span className="px-1.5 py-0.2 rounded bg-muted font-mono font-semibold text-foreground">
+                                  I-Kit {it.ikit_length}
+                                </span>
+                              )}
                             </div>
                           </td>
 
@@ -1157,7 +1164,12 @@ export function AllotTestsDialog({
                       return (
                         <tr key={it.item_id} className="hover:bg-muted/10">
                           <td className="p-3 font-semibold text-foreground">
-                            {it.test_name}
+                            <div>{it.test_name}</div>
+                            {it.ikit_length && (
+                              <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded bg-muted text-[10px] font-mono text-muted-foreground">
+                                I-Kit {it.ikit_length}
+                              </span>
+                            )}
                           </td>
                           <td className="p-3">
                             <span className="inline-flex px-2 py-0.5 rounded text-[11px] font-semibold bg-muted">

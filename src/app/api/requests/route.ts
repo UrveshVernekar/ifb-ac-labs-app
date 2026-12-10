@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { resolveOrCreateProductModel } from '@/lib/models';
 
 export async function GET(request: NextRequest) {
   try {
@@ -48,6 +49,8 @@ export async function POST(request: NextRequest) {
       need_by_date,
       submission_type = 'product',
       model_id,
+      model_no,
+      model_name,
       sample_count = 1,
       product_make = 'IFB',
       reservation_no,
@@ -68,6 +71,17 @@ export async function POST(request: NextRequest) {
       tests = [],
     } = body;
 
+    const resolvedModelId =
+      submission_type === 'product'
+        ? await resolveOrCreateProductModel({
+            modelId: model_id,
+            modelNo: model_no,
+            modelName: model_name,
+            brand: product_make,
+            userId: Number(requestor_id) || 1,
+          })
+        : null;
+
     // Call stored procedure to create request
     const sql = `CALL sp_create_test_request(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, @out_id, @out_no);`;
     await query(sql, [
@@ -76,7 +90,7 @@ export async function POST(request: NextRequest) {
       criticality,
       need_by_date || null,
       submission_type,
-      model_id || null,
+      resolvedModelId,
       reservation_no || null,
       event_type,
       change_desc || null,

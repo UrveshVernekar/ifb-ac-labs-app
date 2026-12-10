@@ -260,7 +260,7 @@ export async function POST(request: NextRequest) {
         const assignedTechId = technician_id ? Number(technician_id) : null;
 
         const itemRows: any[] = await query(
-          `SELECT tri.id, tri.request_id, tm.test_name, tm.run_minutes, tm.install_minutes, tm.condition_minutes, tm.buffer_minutes, tr.lab_id
+          `SELECT tri.id, tri.request_id, tri.ikit_length, tm.ikit_applicable, tm.test_name, tm.run_minutes, tm.install_minutes, tm.condition_minutes, tm.buffer_minutes, tr.lab_id
            FROM test_request_item tri
            JOIN test_master tm ON tri.test_id = tm.id
            JOIN test_request tr ON tri.request_id = tr.id
@@ -337,6 +337,7 @@ export async function POST(request: NextRequest) {
 
         for (const facId of targetFacilityIds) {
           const titleSuffix = facility_code === 'P' ? ' (Parallel)' : '';
+          const ikitSuffix = item.ikit_applicable === 1 && item.ikit_length ? ` (${item.ikit_length})` : '';
           const res: any = await query(
             `INSERT INTO schedule_block (
               lab_id, facility_id, block_kind, request_item_id, title,
@@ -346,7 +347,7 @@ export async function POST(request: NextRequest) {
               item.lab_id || 1,
               facId,
               item_id,
-              `${item.test_name}${titleSuffix}`,
+              `${item.test_name}${ikitSuffix}${titleSuffix}`,
               startSql,
               endSql,
               endSql,

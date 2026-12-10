@@ -38,8 +38,10 @@ function RaiseRequestContent() {
 
   // Form State
   const [submissionType, setSubmissionType] = useState<"product" | "part">("product");
-  const [modelId, setModelId] = useState<string>("");
+  const [modelNo, setModelNo] = useState<string>("");
+  const [modelName, setModelName] = useState<string>("");
   const [sampleCount, setSampleCount] = useState<number>(1);
+  const [sampleCountInput, setSampleCountInput] = useState<string>("1");
   const [sampleSerials, setSampleSerials] = useState<Array<{ idu: string; odu: string }>>([
     { idu: "", odu: "" },
   ]);
@@ -52,13 +54,13 @@ function RaiseRequestContent() {
   const [partNo, setPartNo] = useState<string>("");
   const [partName, setPartName] = useState<string>("");
   const [partSamples, setPartSamples] = useState<number>(1);
+  const [partSamplesInput, setPartSamplesInput] = useState<string>("1");
   const [partReserved, setPartReserved] = useState<"Yes" | "No">("No");
   const [supplierName, setSupplierName] = useState<string>("");
   const [supplierLocation, setSupplierLocation] = useState<string>("");
 
   // Common / Mandatory / Additional State
   const [criticality, setCriticality] = useState<string>("Medium");
-  const [needByDate, setNeedByDate] = useState<string>("");
   const [eventType, setEventType] = useState<string>("DV (Design)");
   const [eventOther, setEventOther] = useState<string>("");
   const [standardRef, setStandardRef] = useState<string>("IFB Standard");
@@ -69,8 +71,8 @@ function RaiseRequestContent() {
   const [fullLoaded, setFullLoaded] = useState<"YES" | "NO">("YES");
   const [fullLoadedRemarks, setFullLoadedRemarks] = useState<string>("");
 
-  // Selected Tests State: Map of test_id -> { selected: boolean, ikit_length: string }
-  const [selectedTests, setSelectedTests] = useState<Record<number, { selected: boolean; ikit_length: string }>>({});
+  // Selected Tests State: Map of test_id -> { selected: boolean, ikit_lengths: string[] }
+  const [selectedTests, setSelectedTests] = useState<Record<number, { selected: boolean; ikit_lengths: string[] }>>({});
 
   // Errors State
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -87,7 +89,6 @@ function RaiseRequestContent() {
         if (modelsRes.ok) {
           const m = await modelsRes.json();
           setModels(m);
-          if (m.length > 0) setModelId((prev) => prev || String(m[0].id));
         }
 
         if (testsRes.ok) {
@@ -114,10 +115,10 @@ function RaiseRequestContent() {
           if (!isMounted) return;
           setDraftNo(d.request_no);
           if (d.submission_type) setSubmissionType(d.submission_type);
-          if (d.model_id) setModelId(String(d.model_id));
+          if (d.model_code) setModelNo(d.model_code);
+          if (d.model_name) setModelName(d.model_name);
           if (d.product_make) setProductMake(d.product_make);
           if (d.criticality) setCriticality(d.criticality);
-          if (d.need_by_date) setNeedByDate(d.need_by_date.slice(0, 10));
           if (d.event_type) setEventType(d.event_type);
           if (d.event_other) setEventOther(d.event_other);
           if (d.standard_ref) setStandardRef(d.standard_ref);
@@ -134,7 +135,11 @@ function RaiseRequestContent() {
           if (d.part) {
             if (d.part.part_no) setPartNo(d.part.part_no);
             if (d.part.part_name) setPartName(d.part.part_name);
-            if (d.part.sample_qty) setPartSamples(Number(d.part.sample_qty) || 1);
+            if (d.part.sample_qty) {
+              const qty = Math.max(1, Number(d.part.sample_qty) || 1);
+              setPartSamples(qty);
+              setPartSamplesInput(String(qty));
+            }
             if (d.part.is_reserved) setPartReserved(d.part.is_reserved === "Yes" ? "Yes" : "No");
             if (d.part.supplier_name) setSupplierName(d.part.supplier_name);
             if (d.part.supplier_location) setSupplierLocation(d.part.supplier_location);
@@ -145,6 +150,7 @@ function RaiseRequestContent() {
             const odus = d.serials.filter((s: any) => s.unit_type === "ODU").map((s: any) => s.serial_no || "");
             const count = Math.max(Number(d.sample_count) || 1, idus.length, odus.length, 1);
             setSampleCount(count);
+            setSampleCountInput(String(count));
             setSampleSerials(
               Array.from({ length: count }, (_, idx) => ({
                 idu: idus[idx] || "",
@@ -154,16 +160,20 @@ function RaiseRequestContent() {
           } else if (d.sample_count) {
             const count = Math.max(1, Number(d.sample_count) || 1);
             setSampleCount(count);
+            setSampleCountInput(String(count));
             setSampleSerials(Array.from({ length: count }, () => ({ idu: "", odu: "" })));
           }
 
           if (Array.isArray(d.items) && d.items.length > 0) {
-            const selMap: Record<number, { selected: boolean; ikit_length: string }> = {};
+            const selMap: Record<number, { selected: boolean; ikit_lengths: string[] }> = {};
             d.items.forEach((item: any) => {
-              selMap[item.test_id] = {
-                selected: true,
-                ikit_length: item.ikit_length || "3.0m",
-              };
+              const rawLen = String(item.ikit_length || "3m");
+              const normalizedLen = rawLen === "15m" || rawLen === "15.0m" ? "15m" : "3m";
+              if (!selMap[item.test_id]) {
+                selMap[item.test_id] = { selected: true, ikit_lengths: [normalizedLen] };
+              } else if (!selMap[item.test_id].ikit_lengths.includes(normalizedLen)) {
+                selMap[item.test_id].ikit_lengths.push(normalizedLen);
+              }
             });
             setSelectedTests(selMap);
           }
@@ -222,7 +232,10 @@ function RaiseRequestContent() {
       const next = { ...prev };
       catTests.forEach((t) => {
         if (select) {
-          next[t.id] = { selected: true, ikit_length: prev[t.id]?.ikit_length || "3.0m" };
+          next[t.id] = {
+            selected: true,
+            ikit_lengths: prev[t.id]?.ikit_lengths?.length ? prev[t.id].ikit_lengths : ["3m"],
+          };
         } else {
           delete next[t.id];
         }
@@ -241,21 +254,57 @@ function RaiseRequestContent() {
       } else {
         return {
           ...prev,
-          [testId]: { selected: true, ikit_length: "3.0m" },
+          [testId]: { selected: true, ikit_lengths: ["3m"] },
         };
       }
     });
   };
 
-  const handleIkitChange = (testId: number, length: string) => {
-    setSelectedTests((prev) => ({
-      ...prev,
-      [testId]: { ...(prev[testId] || { selected: true }), ikit_length: length },
-    }));
+  const handleIkitToggle = (testId: number, length: "3m" | "15m") => {
+    setSelectedTests((prev) => {
+      const current = prev[testId];
+      const existing = current?.ikit_lengths || ["3m"];
+      const hasLength = existing.includes(length);
+
+      if (hasLength) {
+        const remaining = existing.filter((l) => l !== length);
+        if (remaining.length === 0) {
+          // Unchecking the last remaining length deselects the test
+          const copy = { ...prev };
+          delete copy[testId];
+          return copy;
+        }
+        return {
+          ...prev,
+          [testId]: { selected: true, ikit_lengths: remaining },
+        };
+      } else {
+        const updated = length === "3m" ? ["3m", ...existing] : [...existing, "15m"];
+        return {
+          ...prev,
+          [testId]: { selected: true, ikit_lengths: updated },
+        };
+      }
+    });
   };
 
+  const totalSelectedRuns = React.useMemo(() => {
+    return Object.entries(selectedTests).reduce((sum, [tid, val]) => {
+      if (!val.selected) return sum;
+      const testObj = tests.find((t) => Number(t.id) === Number(tid));
+      if (testObj?.ikit_applicable === 1) {
+        return sum + Math.max(1, val.ikit_lengths.length);
+      }
+      return sum + 1;
+    }, 0);
+  }, [selectedTests, tests]);
+
   const handleSampleCountChange = (rawVal: string) => {
-    const parsed = Math.min(10, Math.max(1, Number(rawVal) || 1));
+    if (!/^\d*$/.test(rawVal)) return;
+    setSampleCountInput(rawVal);
+
+    if (rawVal === "") return;
+    const parsed = Math.max(1, parseInt(rawVal, 10));
     setSampleCount(parsed);
     setSampleSerials((prev) => {
       if (parsed === prev.length) return prev;
@@ -269,16 +318,64 @@ function RaiseRequestContent() {
     });
   };
 
+  const handleSampleCountBlur = () => {
+    const parsed = parseInt(sampleCountInput, 10);
+    if (!sampleCountInput || isNaN(parsed) || parsed < 1) {
+      setSampleCountInput("1");
+      setSampleCount(1);
+      setSampleSerials((prev) => (prev.length > 0 ? prev.slice(0, 1) : [{ idu: "", odu: "" }]));
+    } else {
+      setSampleCountInput(String(parsed));
+    }
+  };
+
+  const handlePartSamplesChange = (rawVal: string) => {
+    if (!/^\d*$/.test(rawVal)) return;
+    setPartSamplesInput(rawVal);
+    if (rawVal === "") return;
+    const parsed = Math.max(1, parseInt(rawVal, 10));
+    setPartSamples(parsed);
+  };
+
+  const handlePartSamplesBlur = () => {
+    const parsed = parseInt(partSamplesInput, 10);
+    if (!partSamplesInput || isNaN(parsed) || parsed < 1) {
+      setPartSamplesInput("1");
+      setPartSamples(1);
+    } else {
+      setPartSamplesInput(String(parsed));
+    }
+  };
+
   const handleSampleSerialChange = (index: number, unit: "idu" | "odu", value: string) => {
     setSampleSerials((prev) =>
       prev.map((row, idx) => (idx === index ? { ...row, [unit]: value } : row))
     );
   };
 
+  const handleModelNoChange = (val: string) => {
+    setModelNo(val);
+    const matched = models.find(
+      (m) => m.model_code?.toLowerCase() === val.trim().toLowerCase()
+    );
+    if (matched && !modelName.trim()) {
+      setModelName(matched.model_name || "");
+    }
+  };
+
   const validate = () => {
     const newErrors: Record<string, string> = {};
     if (submissionType === "product") {
-      if (!modelId) newErrors.modelId = "Please select a product model";
+      if (!modelNo.trim()) newErrors.modelNo = "Model No. is required";
+      if (!modelName.trim()) newErrors.modelName = "Model Name is required";
+      const missingSerialSample = sampleSerials.findIndex(
+        (pair) => !pair.idu.trim() || !pair.odu.trim()
+      );
+      if (missingSerialSample !== -1) {
+        newErrors.serials = `Both IDU and ODU serial numbers are required for Sample #${missingSerialSample + 1}`;
+      }
+      if (!reservationNo.trim()) newErrors.reservationNo = "Unit Reservation No. is required";
+      if (!reservationDate) newErrors.reservationDate = "Reservation Date is required";
     } else {
       if (!partNo.trim()) newErrors.partNo = "Part number is required";
       if (!partName.trim()) newErrors.partName = "Part name is required";
@@ -326,19 +423,27 @@ function RaiseRequestContent() {
             }
           : null;
 
-      const testItems = Object.entries(selectedTests).map(([tid, val]) => ({
-        test_id: Number(tid),
-        ikit_length: val.ikit_length,
-      }));
+      const testItems = Object.entries(selectedTests).flatMap(([tid, val]) => {
+        const testObj = tests.find((t) => Number(t.id) === Number(tid));
+        if (testObj?.ikit_applicable === 1) {
+          const lengths = val.ikit_lengths.length > 0 ? val.ikit_lengths : ["3m"];
+          return lengths.map((len) => ({
+            test_id: Number(tid),
+            ikit_length: len,
+          }));
+        }
+        return [{ test_id: Number(tid), ikit_length: "3m" }];
+      });
 
       if (draftId) {
         const payload = {
           action: isDraft ? "update_draft" : "submit_draft",
           userId: user?.id || 1,
           criticality,
-          need_by_date: needByDate || null,
+          need_by_date: null,
           submission_type: submissionType,
-          model_id: submissionType === "product" && modelId ? Number(modelId) : null,
+          model_no: submissionType === "product" ? modelNo.trim() : null,
+          model_name: submissionType === "product" ? modelName.trim() : null,
           sample_count: submissionType === "product" ? sampleCount : partSamples,
           product_make: productMake.trim() || "IFB",
           reservation_no: reservationNo.trim() || null,
@@ -383,9 +488,10 @@ function RaiseRequestContent() {
           lab_id: activeLab?.id || 1,
           requestor_id: user?.id || 1,
           criticality,
-          need_by_date: needByDate || null,
+          need_by_date: null,
           submission_type: submissionType,
-          model_id: submissionType === "product" && modelId ? Number(modelId) : null,
+          model_no: submissionType === "product" ? modelNo.trim() : null,
+          model_name: submissionType === "product" ? modelName.trim() : null,
           sample_count: submissionType === "product" ? sampleCount : partSamples,
           product_make: productMake.trim() || "IFB",
           reservation_no: reservationNo.trim() || null,
@@ -517,7 +623,7 @@ function RaiseRequestContent() {
               </div>
             </CardHeader>
             <CardContent className="p-4 space-y-5">
-              {/* Top Row: Criticality & Need-By Date */}
+              {/* Top Row: Criticality */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <FormField label="Requisition Criticality" required>
                   <Select value={criticality} onValueChange={(v) => setCriticality(v || "Medium")}>
@@ -532,15 +638,6 @@ function RaiseRequestContent() {
                     </SelectContent>
                   </Select>
                 </FormField>
-
-                <FormField label="Target Delivery Date (Need-By)">
-                  <Input
-                    type="date"
-                    value={needByDate}
-                    onChange={(e) => setNeedByDate(e.target.value)}
-                    className="h-9 text-xs"
-                  />
-                </FormField>
               </div>
 
               {submissionType === "product" ? (
@@ -550,47 +647,57 @@ function RaiseRequestContent() {
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <FormField label="Product Model" required error={errors.modelId} className="sm:col-span-2">
-                      <Select value={modelId} onValueChange={(v) => setModelId(v || "")}>
-                        <SelectTrigger className="h-9 text-xs">
-                          <SelectValue placeholder="Select Model...">
-                            {(val) => {
-                              if (!val) return "Select Model...";
-                              const m = models.find((item) => String(item.id) === String(val));
-                              return m ? `${m.model_name} (${m.model_code})` : val;
-                            }}
-                          </SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                          {models.map((m) => (
-                            <SelectItem key={m.id} value={String(m.id)} className="text-xs">
-                              {m.model_name} ({m.model_code})
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                    <FormField label="Model No." required error={errors.modelNo}>
+                      <Input
+                        list="model-code-suggestions"
+                        placeholder="e.g. CI183GD22RGM3"
+                        value={modelNo}
+                        onChange={(e) => handleModelNoChange(e.target.value)}
+                        className="h-9 text-xs font-mono"
+                      />
+                      <datalist id="model-code-suggestions">
+                        {models.map((m) => (
+                          <option key={m.id} value={m.model_code}>
+                            {m.model_name}
+                          </option>
+                        ))}
+                      </datalist>
+                    </FormField>
+
+                    <FormField label="Model Name" required error={errors.modelName}>
+                      <Input
+                        placeholder="e.g. 1.5 T 3★ Inverter Split"
+                        value={modelName}
+                        onChange={(e) => setModelName(e.target.value)}
+                        className="h-9 text-xs"
+                      />
                     </FormField>
 
                     <FormField label="Sample Count" description="Sets of IDU + ODU">
                       <Input
                         type="number"
                         min={1}
-                        max={10}
-                        value={sampleCount}
+                        value={sampleCountInput}
                         onChange={(e) => handleSampleCountChange(e.target.value)}
+                        onBlur={handleSampleCountBlur}
                         className="h-9 text-xs font-mono"
                       />
                     </FormField>
                   </div>
 
                   {/* Dynamic Paired IDU / ODU Serial Numbers */}
-                  <div className="space-y-2.5 rounded-lg border bg-muted/20 p-3">
+                  <div className={`space-y-2.5 rounded-lg border p-3 ${errors.serials ? "border-destructive bg-destructive/5" : "bg-muted/20"}`}>
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="font-semibold text-foreground">
-                        Sample Serial Numbers ({sampleCount} {sampleCount === 1 ? "set" : "sets"} · {sampleCount * 2} units total)
+                        Sample Serial Numbers <span className="text-destructive">*</span> ({sampleCount} {sampleCount === 1 ? "set" : "sets"} · {sampleCount * 2} units total)
                       </span>
-                      <span className="text-muted-foreground">Enter IDU & ODU serial per sample</span>
+                      <span className="text-muted-foreground">Both IDU & ODU serials required per sample</span>
                     </div>
+                    {errors.serials && (
+                      <div className="text-[11px] font-medium text-destructive">
+                        {errors.serials}
+                      </div>
+                    )}
                     <div className="space-y-2">
                       {sampleSerials.map((pair, idx) => (
                         <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
@@ -599,7 +706,7 @@ function RaiseRequestContent() {
                           </div>
                           <div className="sm:col-span-5">
                             <Input
-                              placeholder={`IDU Serial #${idx + 1} (e.g. IN2401829)`}
+                              placeholder={`IDU Serial #${idx + 1} * (e.g. IN2401829)`}
                               value={pair.idu}
                               onChange={(e) => handleSampleSerialChange(idx, "idu", e.target.value)}
                               className="h-8 text-xs font-mono bg-background"
@@ -607,7 +714,7 @@ function RaiseRequestContent() {
                           </div>
                           <div className="sm:col-span-5">
                             <Input
-                              placeholder={`ODU Serial #${idx + 1} (e.g. OU5104921)`}
+                              placeholder={`ODU Serial #${idx + 1} * (e.g. OU5104921)`}
                               value={pair.odu}
                               onChange={(e) => handleSampleSerialChange(idx, "odu", e.target.value)}
                               className="h-8 text-xs font-mono bg-background"
@@ -628,7 +735,7 @@ function RaiseRequestContent() {
                       />
                     </FormField>
 
-                    <FormField label="Unit Reservation No." description="Store reservation voucher">
+                    <FormField label="Unit Reservation No." required error={errors.reservationNo} description="Store reservation voucher">
                       <Input
                         placeholder="e.g. UR-7492"
                         value={reservationNo}
@@ -637,7 +744,7 @@ function RaiseRequestContent() {
                       />
                     </FormField>
 
-                    <FormField label="Reservation Date">
+                    <FormField label="Reservation Date" required error={errors.reservationDate}>
                       <Input
                         type="date"
                         value={reservationDate}
@@ -685,9 +792,9 @@ function RaiseRequestContent() {
                       <Input
                         type="number"
                         min={1}
-                        max={100}
-                        value={partSamples}
-                        onChange={(e) => setPartSamples(Math.max(1, Number(e.target.value) || 1))}
+                        value={partSamplesInput}
+                        onChange={(e) => handlePartSamplesChange(e.target.value)}
+                        onBlur={handlePartSamplesBlur}
                         className="h-9 text-xs font-mono"
                       />
                     </FormField>
@@ -893,7 +1000,7 @@ function RaiseRequestContent() {
 
               <div className="flex items-center gap-3">
                 <span className="text-xs font-semibold text-primary">
-                  {Object.keys(selectedTests).length} test(s) selected
+                  {totalSelectedRuns} test run(s) selected
                 </span>
 
                 <div className="flex items-center gap-1.5">
@@ -1015,24 +1122,30 @@ function RaiseRequestContent() {
                                 </div>
                               </div>
 
-                              {/* I-Kit Selection if applicable */}
+                              {/* Multi-select I-Kit Selection (3m & 15m) if applicable */}
                               {isSelected && t.ikit_applicable === 1 && (
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                  <span className="text-[10px] text-muted-foreground">I-Kit:</span>
-                                  <Select
-                                    value={selectedTests[t.id]?.ikit_length || "3.0m"}
-                                    onValueChange={(val) => handleIkitChange(t.id, val || "3.0m")}
-                                  >
-                                    <SelectTrigger className="h-7 w-20 text-[11px]">
-                                      <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      <SelectItem value="3.0m" className="text-xs">3.0m</SelectItem>
-                                      <SelectItem value="5.0m" className="text-xs">5.0m</SelectItem>
-                                      <SelectItem value="7.5m" className="text-xs">7.5m</SelectItem>
-                                      <SelectItem value="10.0m" className="text-xs">10.0m</SelectItem>
-                                    </SelectContent>
-                                  </Select>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span className="text-[10px] text-muted-foreground font-medium">I-Kit:</span>
+                                  {(["3m", "15m"] as const).map((len) => {
+                                    const checked = (selectedTests[t.id]?.ikit_lengths || []).includes(len);
+                                    return (
+                                      <label
+                                        key={len}
+                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-mono font-semibold cursor-pointer select-none transition-colors ${
+                                          checked
+                                            ? "bg-primary/10 border-primary text-primary"
+                                            : "bg-background border-border text-muted-foreground hover:text-foreground"
+                                        }`}
+                                      >
+                                        <Checkbox
+                                          checked={checked}
+                                          onCheckedChange={() => handleIkitToggle(t.id, len)}
+                                          className="size-3.5"
+                                        />
+                                        <span>{len}</span>
+                                      </label>
+                                    );
+                                  })}
                                 </div>
                               )}
                             </div>
@@ -1069,12 +1182,12 @@ function RaiseRequestContent() {
                     className="font-semibold text-foreground truncate max-w-[140px] text-right"
                     title={
                       submissionType === "product"
-                        ? models.find((m) => String(m.id) === String(modelId))?.model_name
+                        ? modelName || modelNo
                         : partName || partNo
                     }
                   >
                     {submissionType === "product"
-                      ? models.find((m) => String(m.id) === String(modelId))?.model_name || "—"
+                      ? modelName || modelNo || "—"
                       : partName || partNo || "—"}
                   </span>
                 </div>
@@ -1093,8 +1206,8 @@ function RaiseRequestContent() {
                   <span className="font-medium text-foreground">{criticality}</span>
                 </div>
                 <div className="flex justify-between py-1 border-b">
-                  <span className="text-muted-foreground">Selected Tests:</span>
-                  <span className="font-bold text-primary">{Object.keys(selectedTests).length}</span>
+                  <span className="text-muted-foreground">Selected Test Runs:</span>
+                  <span className="font-bold text-primary">{totalSelectedRuns}</span>
                 </div>
               </div>
 
