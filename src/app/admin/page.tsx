@@ -11,6 +11,7 @@ import { ColumnConfig } from "@/types";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Building2,
@@ -50,6 +51,7 @@ export default function AdminPage() {
   const [labs, setLabs] = useState<any[]>([]);
   const [facilities, setFacilities] = useState<any[]>([]);
   const [testMaster, setTestMaster] = useState<any[]>([]);
+  const [testCategoryFilter, setTestCategoryFilter] = useState<string>("ALL");
   const [loading, setLoading] = useState(true);
 
   // Dialog states
@@ -75,6 +77,27 @@ export default function AdminPage() {
       if (res.ok) setTestMaster(await res.json());
     } catch (err) {
       console.error("Failed to fetch test master:", err);
+    }
+  };
+
+  const handleToggleIkit = async (row: any) => {
+    const nextVal = Number(row.ikit_applicable) === 1 ? 0 : 1;
+    try {
+      const res = await fetch(`/api/tests/${row.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ikit_applicable: nextVal }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to update I-Kit setting");
+      notify(
+        "SUCCESS",
+        "I-Kit Setting Updated",
+        `${row.test_code} I-Kit selection is now ${nextVal === 1 ? "Valid (3m / 15m)" : "Not Applicable"}.`
+      );
+      fetchTestMaster();
+    } catch (err: any) {
+      notify("ERROR", "Update Failed", err.message || "Failed to update I-Kit setting");
     }
   };
 
@@ -407,10 +430,17 @@ export default function AdminPage() {
       header: "Test Name",
       sortable: true,
       render: (row) => (
-        <div>
-          <div className="font-semibold text-xs text-foreground">{row.test_name}</div>
-          <div className="text-[11px] text-muted-foreground">{row.category_name}</div>
-        </div>
+        <div className="font-semibold text-xs text-foreground">{row.test_name}</div>
+      ),
+    },
+    {
+      key: "category_name",
+      header: "Test Category",
+      sortable: true,
+      render: (row) => (
+        <Badge variant="outline" className="text-[10px] font-medium">
+          {row.category_name || "Uncategorized"}
+        </Badge>
       ),
     },
     {
@@ -442,6 +472,33 @@ export default function AdminPage() {
       render: (row) => <span className="font-mono text-xs text-muted-foreground">{row.buffer_minutes ?? 0} min</span>,
     },
     {
+      key: "ikit_applicable",
+      header: "I-Kit Selection",
+      sortable: true,
+      render: (row) => {
+        const isValid = Number(row.ikit_applicable) === 1;
+        return (
+          <button
+            type="button"
+            title="Click to toggle I-Kit (3m / 15m) applicability"
+            onClick={() => handleToggleIkit(row)}
+            className="cursor-pointer"
+          >
+            <Badge
+              variant="outline"
+              className={
+                isValid
+                  ? "text-[10px] font-semibold bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800 hover:bg-emerald-100"
+                  : "text-[10px] font-medium bg-muted/50 text-muted-foreground border-border hover:bg-muted"
+              }
+            >
+              {isValid ? "Valid (3m / 15m)" : "Not Applicable"}
+            </Badge>
+          </button>
+        );
+      },
+    },
+    {
       key: "actions",
       header: "Actions",
       className: "text-right",
@@ -457,7 +514,7 @@ export default function AdminPage() {
             }}
           >
             <Edit className="h-3.5 w-3.5" />
-            <span>Edit Time</span>
+            <span>Edit</span>
           </Button>
         </div>
       ),
@@ -665,12 +722,36 @@ export default function AdminPage() {
           <TabsContent value="tests" className="space-y-6">
             <div className="space-y-3">
               <SectionHeader
-                title="Test Master — Standard Durations"
-                description="Edit standard test run times and default preparation durations (installation, conditioning, buffer)"
+                title="Test Master — Standard Durations & I-Kit"
+                description="Edit standard test run times, preparation durations, and I-Kit (3m / 15m) applicability"
+                actions={
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground">Category:</span>
+                    <Select value={testCategoryFilter} onValueChange={(val) => setTestCategoryFilter(val ?? "ALL")}>
+                      <SelectTrigger className="h-8 w-[220px] text-xs">
+                        <SelectValue placeholder="All Categories" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="ALL">All Categories</SelectItem>
+                        {Array.from(
+                          new Set(testMaster.map((t) => t.category_name).filter(Boolean))
+                        ).map((cat) => (
+                          <SelectItem key={cat} value={cat}>
+                            {cat}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                }
               />
 
               <DataTable
-                data={testMaster}
+                data={
+                  testCategoryFilter === "ALL"
+                    ? testMaster
+                    : testMaster.filter((t) => t.category_name === testCategoryFilter)
+                }
                 columns={testMasterColumns}
                 pageSizeOptions={[10, 20, 55]}
                 defaultPageSize={10}

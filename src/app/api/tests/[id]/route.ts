@@ -24,7 +24,7 @@ export async function PATCH(
     }
 
     const existingRows = await query<any[]>(
-      `SELECT id, lab_id, test_code, test_name, run_minutes, install_minutes, condition_minutes, buffer_minutes
+      `SELECT id, lab_id, test_code, test_name, run_minutes, install_minutes, condition_minutes, buffer_minutes, ikit_applicable
        FROM test_master
        WHERE id = ? AND active = 1`,
       [testId]
@@ -40,6 +40,7 @@ export async function PATCH(
       install_minutes,
       condition_minutes,
       buffer_minutes,
+      ikit_applicable,
       note,
     } = body;
 
@@ -62,12 +63,20 @@ export async function PATCH(
       );
     }
 
+    const nextIkitApplicable =
+      ikit_applicable === undefined
+        ? Number(existing.ikit_applicable ? 1 : 0)
+        : ikit_applicable === true || ikit_applicable === 1 || ikit_applicable === "1"
+          ? 1
+          : 0;
+
     await query(
       `UPDATE test_master
        SET run_minutes = ?,
            install_minutes = ?,
            condition_minutes = ?,
            buffer_minutes = ?,
+           ikit_applicable = ?,
            note = COALESCE(?, note),
            updated_by = ?,
            updated_at = NOW()
@@ -77,6 +86,7 @@ export async function PATCH(
         nextInstall,
         nextCondition,
         nextBuffer,
+        nextIkitApplicable,
         note !== undefined ? String(note).trim() : null,
         payload.userId,
         testId,
@@ -98,12 +108,14 @@ export async function PATCH(
             install_minutes: existing.install_minutes,
             condition_minutes: existing.condition_minutes,
             buffer_minutes: existing.buffer_minutes,
+            ikit_applicable: Number(existing.ikit_applicable ? 1 : 0),
           },
           updated: {
             run_minutes: nextRun,
             install_minutes: nextInstall,
             condition_minutes: nextCondition,
             buffer_minutes: nextBuffer,
+            ikit_applicable: nextIkitApplicable,
           },
         }),
       ]
@@ -111,13 +123,14 @@ export async function PATCH(
 
     return NextResponse.json({
       success: true,
-      message: `Updated standard time for ${existing.test_code} — ${existing.test_name}.`,
+      message: `Updated configuration for ${existing.test_code} — ${existing.test_name}.`,
       test: {
         id: testId,
         run_minutes: nextRun,
         install_minutes: nextInstall,
         condition_minutes: nextCondition,
         buffer_minutes: nextBuffer,
+        ikit_applicable: nextIkitApplicable,
       },
     });
   } catch (error: any) {
