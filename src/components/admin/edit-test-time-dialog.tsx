@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { AppDialog } from "@/components/common/dialog/app-dialog";
 import { FormField } from "@/components/common/form/form-field";
 import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useNotification } from "@/hooks/use-notification";
 
 export interface EditTestTimeDialogProps {
@@ -33,6 +34,7 @@ export function EditTestTimeDialog({
   const [installMinutes, setInstallMinutes] = useState<string>("0");
   const [conditionMinutes, setConditionMinutes] = useState<string>("0");
   const [bufferMinutes, setBufferMinutes] = useState<string>("0");
+  const [ikitApplicable, setIkitApplicable] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -41,6 +43,7 @@ export function EditTestTimeDialog({
       setInstallMinutes(String(test.install_minutes ?? 0));
       setConditionMinutes(String(test.condition_minutes ?? 0));
       setBufferMinutes(String(test.buffer_minutes ?? 0));
+      setIkitApplicable(Number(test.ikit_applicable) === 1);
     }
   }, [test, isOpen]);
 
@@ -79,6 +82,7 @@ export function EditTestTimeDialog({
           install_minutes: i,
           condition_minutes: c,
           buffer_minutes: b,
+          ikit_applicable: ikitApplicable ? 1 : 0,
         }),
       });
 
@@ -105,10 +109,10 @@ export function EditTestTimeDialog({
     <AppDialog
       isOpen={isOpen}
       onClose={onClose}
-      title={test ? `Edit Test Master Time — ${test.test_code}` : "Edit Test Master Time"}
-      description={test?.test_name || "Update standard test duration and default prep times (in minutes)."}
+      title={test ? `Edit Test Master — ${test.test_code}` : "Edit Test Master"}
+      description={test?.test_name || "Update standard test duration, prep times, and I-Kit applicability."}
       size="md"
-      primaryActionLabel="Save Time"
+      primaryActionLabel="Save Changes"
       primaryActionDisabled={submitting}
       isLoading={submitting}
       onPrimaryAction={handleSubmit}
@@ -172,6 +176,22 @@ export function EditTestTimeDialog({
             />
           </FormField>
         </div>
+
+        <label className="flex items-start gap-3 rounded-lg border bg-muted/20 p-3 cursor-pointer hover:bg-muted/40 transition-colors">
+          <Checkbox
+            checked={ikitApplicable}
+            onCheckedChange={(checked) => setIkitApplicable(Boolean(checked))}
+            className="mt-0.5"
+          />
+          <div className="space-y-0.5">
+            <div className="font-semibold text-foreground">
+              I-Kit Length Selection Applicable (3m / 15m)
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              When enabled, requestors can select 3m, 15m, or both I-Kit lengths when raising a request for this test.
+            </p>
+          </div>
+        </label>
 
         <div className="rounded-lg border bg-muted/30 p-3 flex items-center justify-between">
           <span className="text-muted-foreground font-medium">Total Default Planned Duration:</span>
