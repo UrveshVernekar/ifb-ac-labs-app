@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   Activity,
   ClipboardList,
+  Wrench,
   CheckSquare,
   Calendar,
   PlayCircle,
@@ -50,6 +51,7 @@ const NAV_SECTIONS: NavSection[] = [
     title: "Operations",
     items: [
       { label: "Test Requests", href: "/requests", icon: ClipboardList, moduleKey: "requests" },
+      { label: "Special Requests", href: "/special-request", icon: Wrench, moduleKey: "special-request" },
       { label: "Approvals Inbox", href: "/approvals", icon: CheckSquare, moduleKey: "approvals", badgeKey: "approvals" },
       { label: "Master Calendar", href: "/calendar", icon: Calendar, moduleKey: "calendar" },
       { label: "My Tests", href: "/my-tests", icon: PlayCircle, moduleKey: "my-tests" },

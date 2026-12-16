@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import path from 'path';
+import fs from 'fs/promises';
 import { query } from '@/lib/db';
 import { resolveOrCreateProductModel } from '@/lib/models';
 import { AUTH_COOKIE_NAME, verifyJwtToken } from '@/lib/auth';
+import { sendMail, buildAdvanceRequestEmail } from '@/lib/mailer';
+import { fetchRequestAuditTrail } from '@/lib/ar-reminders';
 
 export async function GET(
   request: NextRequest,
@@ -258,6 +262,16 @@ export async function GET(
 
     timeline.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
+    const arNotifications = await query<any[]>(
+      `SELECT l.id, l.notify_type, l.sent_by, l.recipient_email, l.email_sent, l.error_message, l.sent_at,
+              u.full_name AS sent_by_name
+       FROM test_request_ar_notification_log l
+       LEFT JOIN user_master u ON l.sent_by = u.id
+       WHERE l.request_id = ?
+       ORDER BY l.sent_at DESC, l.id DESC`,
+      [requestId]
+    ).catch(() => []);
+
     return NextResponse.json({
       ...testReq,
       serials,
@@ -268,6 +282,8 @@ export async function GET(
       ncrs,
       timeline,
       report: reportRows[0] || null,
+      ar_notifications: arNotifications,
+      ar_notification_count: arNotifications.length,
     });
   } catch (error: any) {
     console.error('Error fetching request detail:', error);
@@ -339,11 +355,16 @@ export async function PATCH(
       const actingUserId = authPayload?.userId ?? userId;
       const actingUsers: any[] = actingUserId
         ? await query(
-            `SELECT u.id, rm.role_code FROM user_master u LEFT JOIN role_master rm ON u.role_id = rm.id WHERE u.id = ? AND u.active = 1 LIMIT 1`,
+            `SELECT u.id, rm.role_code
+             FROM user_master u
+             LEFT JOIN lab_user_role lur ON u.id = lur.user_id
+             LEFT JOIN role_master rm ON lur.role_id = rm.id
+             WHERE u.id = ? AND u.active = 1
+             LIMIT 1`,
             [actingUserId]
           )
         : [];
-      const actingRole = actingUsers[0]?.role_code;
+      const actingRole = authPayload?.roleCode || actingUsers[0]?.role_code;
       if (actingRole !== 'SUPER_ADMIN' && Number(req.requestor_id) !== Number(actingUserId)) {
         return NextResponse.json(
           { error: 'Only the original requestor or Super Admin can edit or resubmit this requisition' },
@@ -516,11 +537,14 @@ export async function PATCH(
           ? Number(rd_approver_id)
           : req.rd_approver_id || rdUser[0]?.user_id || 5;
 
+        const isAR = Boolean(body.is_advance_request ?? req.is_advance_request);
         const approverRoles = [
           { role: 'HOD', id: hodUser[0]?.user_id || 2 },
           { role: 'RD', id: effectiveRdApproverId },
-          { role: 'LOG', id: logUser[0]?.user_id || 6 },
         ];
+        if (!isAR) {
+          approverRoles.push({ role: 'LOG', id: logUser[0]?.user_id || 6 });
+        }
 
         for (const ar of approverRoles) {
           await query(
@@ -652,9 +676,344 @@ export async function PATCH(
       });
     }
 
+    if (action === 'notify_ar_details') {
+      const token = request.cookies.get(AUTH_COOKIE_NAME)?.value;
+      const authPayload = token ? await verifyJwtToken(token) : null;
+      const actingUserId = authPayload?.userId ?? userId;
+      const actingUsers: any[] = actingUserId
+        ? await query(
+            `SELECT u.id, rm.role_code
+             FROM user_master u
+             LEFT JOIN lab_user_role lur ON u.id = lur.user_id
+             LEFT JOIN role_master rm ON lur.role_id = rm.id
+             WHERE u.id = ? AND u.active = 1
+             LIMIT 1`,
+            [actingUserId]
+          )
+        : [];
+      const actingRole = authPayload?.roleCode || actingUsers[0]?.role_code;
+      if (actingRole !== 'INC' && actingRole !== 'SUPER_ADMIN') {
+        return NextResponse.json(
+          { error: 'Only Lab Incharge or Super Admin can notify the requestor' },
+          { status: 403 }
+        );
+      }
+
+      const reqInfoRows: any[] = await query(
+        `SELECT tr.id, tr.request_no, tr.state, tr.event_type, tr.purpose, tr.requestor_id, u.full_name AS requestor_name, u.email AS requestor_email
+         FROM test_request tr
+         JOIN user_master u ON tr.requestor_id = u.id
+         WHERE tr.id = ? AND tr.active = 1 LIMIT 1`,
+        [requestId]
+      );
+      if (!reqInfoRows.length) {
+        return NextResponse.json({ error: 'Request not found' }, { status: 404 });
+      }
+      const reqInfo = reqInfoRows[0];
+
+      const schedRows: any[] = await query(
+        `SELECT MIN(sb.planned_start) AS next_start
+         FROM schedule_block sb
+         JOIN test_request_item tri ON sb.request_item_id = tri.id
+         WHERE tri.request_id = ? AND sb.active = 1`,
+        [requestId]
+      );
+      const nextStartStr = schedRows[0]?.next_start
+        ? new Date(schedRows[0].next_start).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+        : 'Upcoming Schedule';
+
+      const baseUrl =
+        process.env.NEXT_PUBLIC_APP_URL ||
+        process.env.APP_URL ||
+        request.nextUrl.origin;
+      const requestUrl = `${baseUrl}/requests/${requestId}`;
+      const auditTrail = await fetchRequestAuditTrail(requestId);
+      const { html, text, attachments } = buildAdvanceRequestEmail({
+        requestNo: reqInfo.request_no,
+        requestorName: reqInfo.requestor_name,
+        state: reqInfo.state,
+        eventType: reqInfo.event_type,
+        purpose: reqInfo.purpose,
+        scheduledStartStr: nextStartStr,
+        requestUrl,
+        auditTrail,
+      });
+
+      const mailRes = reqInfo.requestor_email
+        ? await sendMail({
+            to: reqInfo.requestor_email,
+            subject: `Action Required: Enter Machine & Reservation Details for ${reqInfo.request_no}`,
+            text,
+            html,
+            attachments,
+          })
+        : { sent: false, error: 'Requestor email not found' };
+
+      const prevNotifRows: any[] = await query(
+        `SELECT COUNT(*) AS cnt FROM test_request_ar_notification_log WHERE request_id = ?`,
+        [requestId]
+      ).catch(() => [{ cnt: 0 }]);
+      const prevCount = Number(prevNotifRows[0]?.cnt || 0);
+
+      await query(
+        `INSERT INTO test_request_ar_notification_log
+         (request_id, notify_type, sent_by, recipient_email, email_sent, error_message, sent_at)
+         VALUES (?, 'manual', ?, ?, ?, ?, NOW())`,
+        [requestId, actingUserId, reqInfo.requestor_email || null, mailRes.sent ? 1 : 0, mailRes.error || null]
+      ).catch(() => {});
+
+      await query(
+        `UPDATE test_request SET ar_notified_at = NOW(), updated_by = ? WHERE id = ?`,
+        [actingUserId, requestId]
+      );
+      await query(
+        `INSERT INTO user_notification (user_id, title, message, severity, link_url, created_by)
+         VALUES (?, ?, ?, 'warning', ?, ?)`,
+        [
+          reqInfo.requestor_id,
+          `Machine Details Required: ${reqInfo.request_no}`,
+          `Please enter Model, Serial Numbers, and Reservation details for Advance Request ${reqInfo.request_no}.`,
+          `/requests/${requestId}`,
+          actingUserId,
+        ]
+      ).catch(() => {});
+
+      return NextResponse.json({
+        success: true,
+        emailSent: mailRes.sent,
+        emailError: mailRes.error || null,
+        already_notified: prevCount > 0,
+        ar_notification_count: prevCount + 1,
+        message: mailRes.sent
+          ? `Email & in-app notification sent to ${reqInfo.requestor_name} (${reqInfo.requestor_email}).`
+          : `In-app notification recorded for ${reqInfo.requestor_name}. Email delivery note: ${mailRes.error || 'not sent'}.`,
+      });
+    }
+
+    if (action === 'complete_ar_details') {
+      const token = request.cookies.get(AUTH_COOKIE_NAME)?.value;
+      const authPayload = token ? await verifyJwtToken(token) : null;
+      const actingUserId = authPayload?.userId ?? userId;
+      const actingUsers: any[] = actingUserId
+        ? await query(
+            `SELECT u.id, rm.role_code
+             FROM user_master u
+             LEFT JOIN lab_user_role lur ON u.id = lur.user_id
+             LEFT JOIN role_master rm ON lur.role_id = rm.id
+             WHERE u.id = ? AND u.active = 1
+             LIMIT 1`,
+            [actingUserId]
+          )
+        : [];
+      const actingRole = authPayload?.roleCode || actingUsers[0]?.role_code;
+
+      const reqRows: any[] = await query(
+        `SELECT id, lab_id, request_no, requestor_id, submission_type, state FROM test_request WHERE id = ? AND active = 1`,
+        [requestId]
+      );
+      if (!reqRows.length) {
+        return NextResponse.json({ error: 'Request not found' }, { status: 404 });
+      }
+      const req = reqRows[0];
+      if (actingRole !== 'SUPER_ADMIN' && Number(req.requestor_id) !== Number(actingUserId)) {
+        return NextResponse.json(
+          { error: 'Only the original requestor or Super Admin can complete Advance Request details' },
+          { status: 403 }
+        );
+      }
+
+      const {
+        model_no,
+        model_name,
+        product_make = 'IFB',
+        reservation_no,
+        reservation_date,
+        serials = [],
+      } = body;
+
+      if (!model_no?.trim() || !model_name?.trim() || !reservation_no?.trim() || !reservation_date) {
+        return NextResponse.json(
+          { error: 'Model No., Model Name, Reservation No., and Reservation Date are required.' },
+          { status: 400 }
+        );
+      }
+      const validSerials = (Array.isArray(serials) ? serials : []).filter((s: any) => s.serial_no?.trim());
+      if (validSerials.length === 0) {
+        return NextResponse.json(
+          { error: 'At least one machine serial number is required.' },
+          { status: 400 }
+        );
+      }
+
+      const resolvedModelId = await resolveOrCreateProductModel({
+        modelNo: model_no,
+        modelName: model_name,
+        brand: product_make,
+        userId: Number(actingUserId) || 1,
+      });
+
+      await query(
+        `UPDATE test_request
+         SET model_id = ?,
+             product_make = ?,
+             reservation_no = ?,
+             reservation_date = ?,
+             ar_details_completed = 1,
+             updated_by = ?,
+             updated_at = NOW()
+         WHERE id = ?`,
+        [resolvedModelId, product_make.trim() || 'IFB', reservation_no.trim(), reservation_date, actingUserId, requestId]
+      );
+
+      await query(`DELETE FROM test_request_serial WHERE request_id = ?`, [requestId]);
+      for (const s of validSerials) {
+        await query(
+          `INSERT INTO test_request_serial (request_id, unit_type, serial_no, created_by) VALUES (?, ?, ?, ?)`,
+          [requestId, s.unit_type || 'IDU', s.serial_no.trim(), actingUserId]
+        );
+      }
+
+      // Add Logistics Approval if not already present in active cycle
+      const existingLog: any[] = await query(
+        `SELECT id FROM request_approval_history WHERE request_id = ? AND role_code = 'LOG' AND active = 1 LIMIT 1`,
+        [requestId]
+      );
+      if (!existingLog.length) {
+        const cycleRows: any[] = await query(
+          `SELECT COALESCE(MAX(cycle_number), 1) AS curr_cycle FROM request_approval_history WHERE request_id = ? AND approval_stage = 'request'`,
+          [requestId]
+        );
+        const currCycle = cycleRows[0]?.curr_cycle || 1;
+        const logUser = await query<any[]>(
+          `SELECT user_id FROM lab_user_role WHERE role_id = 7 AND (lab_id = ? OR lab_id IS NULL) LIMIT 1`,
+          [req.lab_id]
+        );
+        const logUserId = logUser[0]?.user_id || 6;
+        await query(
+          `INSERT INTO request_approval_history (request_id, approval_stage, cycle_number, role_code, approver_id, decision, created_by, created_at)
+           VALUES (?, 'request', ?, 'LOG', ?, 'pending', ?, NOW())`,
+          [requestId, currCycle, logUserId, actingUserId]
+        );
+        await query(
+          `INSERT INTO user_notification (user_id, title, message, severity, link_url, created_by)
+           VALUES (?, ?, ?, 'info', '/approvals', ?)`,
+          [
+            logUserId,
+            `Logistics Approval Needed: ${req.request_no}`,
+            `Machine & reservation details have been added for Advance Request ${req.request_no}.`,
+            actingUserId,
+          ]
+        ).catch(() => {});
+      }
+
+      return NextResponse.json({
+        success: true,
+        message: 'Machine & reservation details saved and Logistics Approval added to the approval chain.',
+      });
+    }
+
     return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
   } catch (error: any) {
     console.error('Error updating request:', error);
     return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+}
+
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params;
+    const requestId = Number(id);
+    if (!requestId || isNaN(requestId)) {
+      return NextResponse.json({ error: 'Invalid request ID' }, { status: 400 });
+    }
+
+    const token = request.cookies.get(AUTH_COOKIE_NAME)?.value;
+    const authPayload = token ? await verifyJwtToken(token) : null;
+    if (!authPayload || authPayload.roleCode !== 'SUPER_ADMIN') {
+      return NextResponse.json(
+        { error: 'Forbidden: Only SUPER_ADMIN can permanently delete a test request and its audit trail.' },
+        { status: 403 }
+      );
+    }
+
+    const reqRows: any[] = await query(
+      `SELECT id, request_no FROM test_request WHERE id = ? LIMIT 1`,
+      [requestId]
+    );
+    if (!reqRows.length) {
+      return NextResponse.json({ error: 'Test request not found' }, { status: 404 });
+    }
+    const reqNo = reqRows[0].request_no;
+
+    // 1. Collect item IDs, block IDs, and NCR IDs
+    const itemRows: any[] = await query(
+      `SELECT id FROM test_request_item WHERE request_id = ?`,
+      [requestId]
+    );
+    const itemIds = itemRows.map((r) => Number(r.id)).filter((n) => n > 0);
+
+    if (itemIds.length > 0) {
+      const itemList = itemIds.join(',');
+      const blockRows: any[] = await query(
+        `SELECT id FROM schedule_block WHERE request_item_id IN (${itemList})`
+      );
+      const blockIds = blockRows.map((r) => Number(r.id)).filter((n) => n > 0);
+
+      if (blockIds.length > 0) {
+        const blockList = blockIds.join(',');
+        await query(`DELETE FROM schedule_block_history WHERE block_id IN (${blockList})`);
+        await query(`DELETE FROM schedule_delay_log WHERE block_id IN (${blockList})`);
+        await query(`DELETE FROM schedule_block WHERE id IN (${blockList})`);
+      }
+
+      await query(`DELETE FROM test_raw_file WHERE request_item_id IN (${itemList})`);
+    }
+
+    // 2. Delete NCR records & child logs/attachments
+    const ncrRows: any[] = await query(
+      itemIds.length > 0
+        ? `SELECT id FROM ncr_record WHERE request_id = ? OR request_item_id IN (${itemIds.join(',')})`
+        : `SELECT id FROM ncr_record WHERE request_id = ?`,
+      [requestId]
+    );
+    const ncrIds = ncrRows.map((r) => Number(r.id)).filter((n) => n > 0);
+    if (ncrIds.length > 0) {
+      const ncrList = ncrIds.join(',');
+      await query(`DELETE FROM ncr_action_log WHERE ncr_id IN (${ncrList})`);
+      await query(`DELETE FROM ncr_attachment WHERE ncr_id IN (${ncrList})`);
+      await query(`DELETE FROM ncr_record WHERE id IN (${ncrList})`);
+    }
+
+    // 3. Delete attachments on disk (if any) & DB records
+    const uploadBase = process.env.REQUEST_UPLOAD_DIR || './uploads/requests';
+    const absBase = path.isAbsolute(uploadBase)
+      ? uploadBase
+      : path.resolve(/*turbopackIgnore: true*/ process.cwd(), uploadBase);
+    await fs.rm(path.join(absBase, String(requestId)), { recursive: true, force: true }).catch(() => {});
+
+    await query(`DELETE FROM test_request_attachment WHERE request_id = ?`, [requestId]).catch(() => {});
+    await query(`DELETE FROM test_request_ar_notification_log WHERE request_id = ?`, [requestId]).catch(() => {});
+    await query(`DELETE FROM report_library_entry WHERE request_id = ?`, [requestId]).catch(() => {});
+    await query(`DELETE FROM request_approval_history WHERE request_id = ?`, [requestId]);
+    await query(`DELETE FROM test_request_serial WHERE request_id = ?`, [requestId]);
+    await query(`DELETE FROM test_request_part WHERE request_id = ?`, [requestId]);
+    await query(`DELETE FROM test_request_item WHERE request_id = ?`, [requestId]);
+    await query(`UPDATE special_request SET linked_request_id = NULL WHERE linked_request_id = ?`, [requestId]).catch(() => {});
+    await query(
+      `DELETE FROM audit_log WHERE (entity_name = 'test_request' AND entity_id = ?) OR reference_no = ?`,
+      [requestId, reqNo]
+    );
+    await query(`DELETE FROM test_request WHERE id = ?`, [requestId]);
+
+    return NextResponse.json({
+      success: true,
+      message: `Test request ${reqNo}, all scheduled/running blocks, attachments, and audit trail permanently deleted.`,
+    });
+  } catch (error: any) {
+    console.error('Error deleting test request:', error);
+    return NextResponse.json({ error: error.message || 'Failed to delete test request' }, { status: 500 });
   }
 }
