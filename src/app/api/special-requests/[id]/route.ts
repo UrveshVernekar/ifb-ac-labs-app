@@ -202,7 +202,7 @@ export async function PATCH(
       }
       if (sr.state !== "APPROVED") {
         return NextResponse.json(
-          { error: "Special request must be approved by QA HOD and R&D before placing on calendar" },
+          { error: "Special request must be approved by QA HOD before placing on calendar" },
           { status: 400 }
         );
       }

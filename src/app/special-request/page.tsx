@@ -56,7 +56,6 @@ export default function SpecialRequestPage() {
 
   const [specials, setSpecials] = useState<any[]>([]);
   const [facilities, setFacilities] = useState<any[]>([]);
-  const [rdApprovers, setRdApprovers] = useState<any[]>([]);
   const [activeRequests, setActiveRequests] = useState<any[]>([]);
   const [tests, setTests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -71,7 +70,6 @@ export default function SpecialRequestPage() {
   const [spDurationHrs, setSpDurationHrs] = useState("4");
   const [spReason, setSpReason] = useState("");
   const [spUrgency, setSpUrgency] = useState("Normal");
-  const [spRdApproverId, setSpRdApproverId] = useState("");
   const [spLinkedReqId, setSpLinkedReqId] = useState("");
   const [spLinkedTestIds, setSpLinkedTestIds] = useState<number[]>([]);
   const [spFiles, setSpFiles] = useState<File[]>([]);
@@ -83,10 +81,9 @@ export default function SpecialRequestPage() {
     setLoading(true);
     try {
       const labId = activeLab?.id || 1;
-      const [spRes, facRes, rdRes, reqRes, testRes] = await Promise.all([
+      const [spRes, facRes, reqRes, testRes] = await Promise.all([
         fetch(`/api/special-requests?labId=${labId}`),
         fetch(`/api/facilities?labId=${labId}`),
-        fetch(`/api/users/rd`),
         fetch(`/api/requests?labId=${labId}`),
         fetch(`/api/tests?labId=${labId}`),
       ]);
@@ -95,11 +92,6 @@ export default function SpecialRequestPage() {
         const facs = await facRes.json();
         setFacilities(facs);
         if (facs.length > 0 && !spLane) setSpLane(String(facs[0].id));
-      }
-      if (rdRes.ok) {
-        const rds = await rdRes.json();
-        setRdApprovers(rds);
-        if (rds.length > 0 && !spRdApproverId) setSpRdApproverId(String(rds[0].id));
       }
       if (reqRes.ok) {
         const reqs = await reqRes.json();
@@ -203,7 +195,6 @@ export default function SpecialRequestPage() {
           end_time: spEnd,
           reason: spReason.trim(),
           urgency: spUrgency,
-          rd_approver_id: spRdApproverId ? Number(spRdApproverId) : null,
           linked_request_id: spType.startsWith("Add test") && spLinkedReqId ? Number(spLinkedReqId) : null,
           linked_test_ids: spType.startsWith("Add test") ? spLinkedTestIds : null,
         }),
@@ -223,7 +214,7 @@ export default function SpecialRequestPage() {
       notify({
         type: "SUCCESS",
         title: "Special Request Submitted",
-        message: `${json.special_no} submitted to QA HOD and R&D Engineer for approval.`,
+        message: `${json.special_no} submitted to QA HOD for approval.`,
       });
       setIsNewOpen(false);
       loadData();
@@ -242,7 +233,7 @@ export default function SpecialRequestPage() {
     <div className="space-y-6">
       <PageHeader
         title="Special Test Requests"
-        description="Maintenance, calibration, breakdown, shutdowns and urgent test insertions · approval by QA HOD + R&D, placed by Incharge"
+        description="Maintenance, calibration, breakdown, shutdowns and urgent test insertions · approval by QA HOD, placed by Incharge"
         breadcrumbs={[{ label: "Dashboard", href: "/" }, { label: "Special Requests" }]}
         actions={
           <Button size="sm" onClick={openNewModal} className="gap-1.5 text-xs cursor-pointer">
@@ -458,7 +449,7 @@ export default function SpecialRequestPage() {
                 Type <span className="text-rose-500">*</span>
               </label>
               <Select value={spType} onValueChange={(v) => setSpType(v || "Maintenance")}>
-                <SelectTrigger className="h-9 text-xs">
+                <SelectTrigger className="h-9 w-full text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -476,8 +467,10 @@ export default function SpecialRequestPage() {
                 Lab / line <span className="text-rose-500">*</span>
               </label>
               <Select value={spLane} onValueChange={(v) => setSpLane(v || "")}>
-                <SelectTrigger className="h-9 text-xs">
-                  <SelectValue placeholder="Select lab / line" />
+                <SelectTrigger className="h-9 w-full text-xs">
+                  <SelectValue placeholder="Select lab / line">
+                    {(val) => laneOptions.find((o) => o.value === val)?.label || "Select lab / line"}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {laneOptions.map((o) => (
@@ -512,7 +505,7 @@ export default function SpecialRequestPage() {
               />
             </div>
             <div className="space-y-1.5">
-              <label className="font-medium">...or duration (h)</label>
+              <label className="font-medium">Duration (Hours)</label>
               <Input
                 type="number"
                 min={0.25}
@@ -520,6 +513,7 @@ export default function SpecialRequestPage() {
                 value={spDurationHrs}
                 onChange={(e) => handleStartOrDurationChange(spStart, e.target.value)}
                 className="h-9 text-xs"
+                title="Automatically updates End time based on Start"
               />
             </div>
           </div>
@@ -529,8 +523,13 @@ export default function SpecialRequestPage() {
               <div className="space-y-1.5">
                 <label className="font-medium">Linked Request</label>
                 <Select value={spLinkedReqId} onValueChange={(v) => setSpLinkedReqId(v || "")}>
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue placeholder="Select active request" />
+                  <SelectTrigger className="h-9 w-full text-xs">
+                    <SelectValue placeholder="Select active request">
+                      {(val) => {
+                        const r = activeRequests.find((req) => String(req.id) === String(val));
+                        return r ? `${r.request_no} · ${r.model_code || "AR"}` : "Select active request";
+                      }}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     {activeRequests.map((r) => (
@@ -565,49 +564,31 @@ export default function SpecialRequestPage() {
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="sm:col-span-2 space-y-1.5">
-              <label className="font-medium">
-                Reason <span className="text-rose-500">*</span>
-              </label>
-              <Textarea
-                value={spReason}
-                onChange={(e) => setSpReason(e.target.value)}
-                rows={2}
-                placeholder="Describe reason for maintenance, shutdown, or urgent test..."
-                className="text-xs"
-              />
-            </div>
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <label className="font-medium">Urgency</label>
-                <Select value={spUrgency} onValueChange={(v) => setSpUrgency(v || "Normal")}>
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Normal">Normal</SelectItem>
-                    <SelectItem value="High">High</SelectItem>
-                    <SelectItem value="Emergency">Emergency</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <label className="font-medium">R&D Approver</label>
-                <Select value={spRdApproverId} onValueChange={(v) => setSpRdApproverId(v || "")}>
-                  <SelectTrigger className="h-9 text-xs">
-                    <SelectValue placeholder="Select R&D Engineer" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {rdApprovers.map((rd) => (
-                      <SelectItem key={rd.id} value={String(rd.id)}>
-                        {rd.full_name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
+          <div className="space-y-1.5">
+            <label className="font-medium">Urgency</label>
+            <Select value={spUrgency} onValueChange={(v) => setSpUrgency(v || "Normal")}>
+              <SelectTrigger className="h-9 w-full text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="Normal">Normal</SelectItem>
+                <SelectItem value="High">High</SelectItem>
+                <SelectItem value="Emergency">Emergency</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="font-medium">
+              Reason <span className="text-rose-500">*</span>
+            </label>
+            <Textarea
+              value={spReason}
+              onChange={(e) => setSpReason(e.target.value)}
+              rows={3}
+              placeholder="Describe reason for maintenance, shutdown, or urgent test..."
+              className="text-xs"
+            />
           </div>
 
           <div className="space-y-1.5">
@@ -626,7 +607,7 @@ export default function SpecialRequestPage() {
           <div className="rounded-lg border border-blue-200 bg-blue-50/80 dark:border-blue-900 dark:bg-blue-950/40 p-3 flex items-center gap-2 text-blue-800 dark:text-blue-200">
             <Info className="h-4 w-4 shrink-0" />
             <span>
-              Flow: submit → QA HOD + R&D Engineer approve → Incharge places it on the master calendar (with Lock option).
+              Flow: submit → QA HOD approves → Incharge places it on the master calendar (with Lock option).
             </span>
           </div>
         </div>
