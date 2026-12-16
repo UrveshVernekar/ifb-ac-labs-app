@@ -196,34 +196,26 @@ export async function POST(req: NextRequest) {
 
     const specialId = Number(insertRes.insertId);
 
-    // Find default HOD and RD approvers
-    const [hodRows, rdRows] = await Promise.all([
-      query<any[]>(
-        `SELECT u.id FROM user_master u JOIN lab_user_role lur ON u.id = lur.user_id JOIN role_master rm ON lur.role_id = rm.id WHERE rm.role_code = 'HOD' AND u.active = 1 ORDER BY u.id ASC LIMIT 1`
-      ),
-      rd_approver_id
-        ? query<any[]>(`SELECT id FROM user_master WHERE id = ? AND active = 1 LIMIT 1`, [Number(rd_approver_id)])
-        : query<any[]>(
-            `SELECT u.id FROM user_master u JOIN lab_user_role lur ON u.id = lur.user_id JOIN role_master rm ON lur.role_id = rm.id WHERE rm.role_code = 'RD' AND u.active = 1 ORDER BY u.id ASC LIMIT 1`
-          ),
-    ]);
+    // Find default HOD approver (Special Requests require QA HOD approval only)
+    const hodRows = await query<any[]>(
+      `SELECT u.id FROM user_master u JOIN lab_user_role lur ON u.id = lur.user_id JOIN role_master rm ON lur.role_id = rm.id WHERE rm.role_code = 'HOD' AND u.active = 1 ORDER BY u.id ASC LIMIT 1`
+    );
 
     const hodId = hodRows[0]?.id || null;
-    const rdId = rdRows[0]?.id || null;
 
     await query(
       `INSERT INTO special_request_approval (special_request_id, cycle_number, role_code, approver_id, decision, created_by)
-       VALUES (?, 1, 'HOD', ?, 'pending', ?), (?, 1, 'RD', ?, 'pending', ?)`,
-      [specialId, hodId, userId, specialId, rdId, userId]
+       VALUES (?, 1, 'HOD', ?, 'pending', ?)`,
+      [specialId, hodId, userId]
     );
 
-    // Create in-app notifications for HOD & RD
-    for (const targetUid of [hodId, rdId].filter(Boolean)) {
+    // Create in-app notification for QA HOD
+    if (hodId) {
       await query(
         `INSERT INTO user_notification (user_id, title, message, severity, link_url, created_by)
          VALUES (?, ?, ?, 'warning', '/approvals', ?)`,
         [
-          targetUid,
+          hodId,
           `Special Request Approval: ${specialNo}`,
           `${request_type} (${urgency}) requires your approval.`,
           userId,

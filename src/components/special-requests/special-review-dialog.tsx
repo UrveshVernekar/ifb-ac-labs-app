@@ -226,7 +226,7 @@ export function SpecialReviewDialog({
           {/* Approval Trail */}
           <div className="space-y-1.5">
             <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-              Approval Chain (QA HOD + R&D Engineer)
+              Approval Chain (QA HOD)
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {(details.approvals || []).map((a: any) => (
