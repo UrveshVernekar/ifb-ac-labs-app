@@ -68,6 +68,7 @@ export const MODULE_PERMISSIONS: Record<string, RoleCode[]> = {
   'dashboard': ['SUPER_ADMIN', 'HOD', 'INC', 'RD', 'TECH', 'OPR', 'LOG', 'REQ'],
   'live-status': ['SUPER_ADMIN', 'HOD', 'INC', 'RD'],
   'requests': ['SUPER_ADMIN', 'HOD', 'INC', 'RD', 'LOG', 'REQ'],
+  'special-request': ['SUPER_ADMIN', 'HOD', 'INC', 'RD', 'LOG', 'REQ'],
   'raise-request': ['SUPER_ADMIN', 'INC', 'REQ'],
   'approvals': ['SUPER_ADMIN', 'HOD', 'RD', 'LOG'],
   'calendar': ['SUPER_ADMIN', 'HOD', 'INC', 'RD', 'TECH', 'OPR', 'LOG', 'REQ'],

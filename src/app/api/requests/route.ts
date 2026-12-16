@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 import { resolveOrCreateProductModel } from '@/lib/models';
+import { processDueAdvanceRequestReminders } from '@/lib/ar-reminders';
 
 export async function GET(request: NextRequest) {
   try {
+    processDueAdvanceRequestReminders().catch(() => {});
     const { searchParams } = new URL(request.url);
     const labId = Number(searchParams.get('labId')) || 1;
     const state = searchParams.get('state');
@@ -11,7 +13,7 @@ export async function GET(request: NextRequest) {
     let sql = `
       SELECT 
         tr.id, tr.lab_id, lm.lab_code, tr.request_no, tr.request_date,
-        tr.criticality, tr.state, tr.need_by_date, tr.submission_type,
+        tr.criticality, tr.is_advance_request, tr.ar_details_completed, tr.state, tr.need_by_date, tr.submission_type,
         pm.model_code, pm.model_name, trp.part_name,
         req.full_name AS requestor_name, req.department AS requestor_dept,
         tr.event_type, tr.purpose, tr.created_at
@@ -70,6 +72,9 @@ export async function POST(request: NextRequest) {
       serials = [],
       part = null,
       tests = [],
+      is_advance_request = false,
+      ar_notify_method = 'manual',
+      ar_notify_days = null,
     } = body;
 
     const resolvedModelId =
@@ -109,10 +114,31 @@ export async function POST(request: NextRequest) {
       throw new Error('Failed to generate request sequence');
     }
 
+    const isAR = Boolean(is_advance_request);
+    const hasCompleteMachineDetails =
+      submission_type === 'product'
+        ? Boolean(
+            resolvedModelId &&
+              reservation_no?.trim() &&
+              reservation_date &&
+              serials.some((s: any) => s.serial_no?.trim())
+          )
+        : Boolean(part?.part_no?.trim() && reservation_no?.trim() && reservation_date);
+    const arDetailsCompleted = isAR ? (hasCompleteMachineDetails ? 1 : 0) : 1;
+    const normalizedNotifyMethod = ar_notify_method === 'auto' ? 'auto' : 'manual';
+    const normalizedNotifyDays =
+      normalizedNotifyMethod === 'auto' && [3, 5, 7].includes(Number(ar_notify_days))
+        ? Number(ar_notify_days)
+        : null;
+
     // Update extended request metadata columns
     await query(
       `UPDATE test_request
        SET rd_approver_id = ?,
+           is_advance_request = ?,
+           ar_details_completed = ?,
+           ar_notify_method = ?,
+           ar_notify_days = ?,
            sample_count = ?,
            product_make = ?,
            reservation_date = ?,
@@ -124,6 +150,10 @@ export async function POST(request: NextRequest) {
        WHERE id = ?`,
       [
         rd_approver_id ? Number(rd_approver_id) : null,
+        isAR ? 1 : 0,
+        arDetailsCompleted,
+        isAR ? normalizedNotifyMethod : null,
+        isAR ? normalizedNotifyDays : null,
         Math.max(1, Number(sample_count) || 1),
         product_make?.trim() || 'IFB',
         reservation_date || null,
@@ -185,8 +215,10 @@ export async function POST(request: NextRequest) {
       const approverRoles = [
         { role: 'HOD', id: hodUser[0]?.user_id || 2 },
         { role: 'RD', id: rd_approver_id ? Number(rd_approver_id) : (rdUser[0]?.user_id || 5) },
-        { role: 'LOG', id: logUser[0]?.user_id || 6 },
       ];
+      if (!isAR || arDetailsCompleted === 1) {
+        approverRoles.push({ role: 'LOG', id: logUser[0]?.user_id || 6 });
+      }
 
       for (const ar of approverRoles) {
         await query(

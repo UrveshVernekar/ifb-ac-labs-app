@@ -10,6 +10,7 @@ import { StatusBadge } from "@/components/common/layout/status-badge";
 import { AppDialog, ConfirmDialog } from "@/components/common/dialog/app-dialog";
 import { RequestAttachmentsList } from "@/components/requests/request-attachments-list";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RequestDetail } from "@/types";
@@ -39,6 +40,8 @@ import {
   Plus,
   Edit3,
   Send,
+  Mail,
+  Trash2,
 } from "lucide-react";
 import { AllotTestsDialog } from "@/components/requests/allot-tests-dialog";
 import { AddEditTestsDialog } from "@/components/requests/add-edit-tests-dialog";
@@ -97,6 +100,19 @@ export default function RequestDetailClient({ id }: { id: string }) {
   const [approvalComment, setApprovalComment] = useState("");
   const [isApprovalSubmitting, setIsApprovalSubmitting] = useState(false);
 
+  // Advance Request (AR) Machine Details & Notification state
+  const [isArDetailsOpen, setIsArDetailsOpen] = useState(false);
+  const [arModelNo, setArModelNo] = useState("");
+  const [arModelName, setArModelName] = useState("");
+  const [arProductMake, setArProductMake] = useState("IFB");
+  const [arReservationNo, setArReservationNo] = useState("");
+  const [arReservationDate, setArReservationDate] = useState("");
+  const [arSerials, setArSerials] = useState<Array<{ idu: string; odu: string }>>([{ idu: "", odu: "" }]);
+  const [isArSubmitting, setIsArSubmitting] = useState(false);
+  const [isNotifySending, setIsNotifySending] = useState(false);
+  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
+  const [isDeletingRequest, setIsDeletingRequest] = useState(false);
+
   const fetchRequest = async () => {
     if (!id || id === "undefined" || isNaN(Number(id))) {
       setIsLoading(false);
@@ -122,6 +138,116 @@ export default function RequestDetailClient({ id }: { id: string }) {
   useEffect(() => {
     fetchRequest();
   }, [id]);
+
+  const openArDetailsModal = () => {
+    const reqAny = requestData as any;
+    const count = Math.max(1, Number(reqAny?.sample_count) || 1);
+    setArModelNo(reqAny?.model_code || "");
+    setArModelName(reqAny?.model_name || "");
+    setArProductMake(reqAny?.product_make || "IFB");
+    setArReservationNo(reqAny?.reservation_no || "");
+    setArReservationDate(
+      reqAny?.reservation_date ? String(reqAny.reservation_date).split("T")[0] : ""
+    );
+    const idus = (reqAny?.serials || []).filter((s: any) => s.unit_type === "IDU");
+    const odus = (reqAny?.serials || []).filter((s: any) => s.unit_type === "ODU");
+    setArSerials(
+      Array.from({ length: count }, (_, idx) => ({
+        idu: idus[idx]?.serial_no || "",
+        odu: odus[idx]?.serial_no || "",
+      }))
+    );
+    setIsArDetailsOpen(true);
+  };
+
+  const handleNotifyArRequestor = async () => {
+    if (!requestData?.id) return;
+    setIsNotifySending(true);
+    try {
+      const res = await fetch(`/api/requests/${requestData.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "notify_ar_details", userId: user?.id || 1 }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to send notification");
+      notify(
+        json.emailSent ? "SUCCESS" : "WARNING",
+        json.emailSent ? "Requestor Notified" : "Email Delivery Failed",
+        json.message || "Notification processed."
+      );
+      await fetchRequest();
+    } catch (err: any) {
+      notify("ERROR", "Notification Failed", err.message);
+    } finally {
+      setIsNotifySending(false);
+    }
+  };
+
+  const handleCompleteArDetails = async () => {
+    if (!requestData?.id) return;
+    if (!arModelNo.trim() || !arModelName.trim() || !arReservationNo.trim() || !arReservationDate) {
+      notify("WARNING", "Missing Fields", "Model No., Model Name, Reservation No., and Reservation Date are required.");
+      return;
+    }
+    const missingPair = arSerials.findIndex((p) => !p.idu.trim() || !p.odu.trim());
+    if (missingPair !== -1) {
+      notify("WARNING", "Serial Numbers Required", `Enter both IDU and ODU serial numbers for Sample #${missingPair + 1}.`);
+      return;
+    }
+
+    setIsArSubmitting(true);
+    try {
+      const serialsPayload: Array<{ unit_type: "IDU" | "ODU"; serial_no: string }> = [];
+      arSerials.forEach((p) => {
+        serialsPayload.push({ unit_type: "IDU", serial_no: p.idu.trim() });
+        serialsPayload.push({ unit_type: "ODU", serial_no: p.odu.trim() });
+      });
+
+      const res = await fetch(`/api/requests/${requestData.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "complete_ar_details",
+          userId: user?.id || 1,
+          model_no: arModelNo.trim(),
+          model_name: arModelName.trim(),
+          product_make: arProductMake.trim() || "IFB",
+          reservation_no: arReservationNo.trim(),
+          reservation_date: arReservationDate,
+          serials: serialsPayload,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to save machine details");
+      notify("SUCCESS", "Details Saved", json.message || "Machine & reservation details saved.");
+      setIsArDetailsOpen(false);
+      await fetchRequest();
+    } catch (err: any) {
+      notify("ERROR", "Save Failed", err.message);
+    } finally {
+      setIsArSubmitting(false);
+    }
+  };
+
+  const handleSuperAdminDelete = async () => {
+    if (!requestData?.id) return;
+    setIsDeletingRequest(true);
+    try {
+      const res = await fetch(`/api/requests/${requestData.id}`, {
+        method: "DELETE",
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to delete test request");
+      notify("SUCCESS", "Test Request Deleted", json.message || "Request permanently deleted.");
+      setIsDeleteConfirmOpen(false);
+      router.push("/requests");
+    } catch (err: any) {
+      notify("ERROR", "Delete Failed", err.message);
+    } finally {
+      setIsDeletingRequest(false);
+    }
+  };
 
   const currentStep = requestData ? STATE_STEP_MAP[requestData.state] ?? 0 : 0;
   const isIncharge = effectiveRole === "INC" || effectiveRole === "SUPER_ADMIN";
@@ -459,7 +585,8 @@ export default function RequestDetailClient({ id }: { id: string }) {
           {/* Allot tests (N) 3-step modal button (matches Screenshot 1 & 2) */}
           {isIncharge &&
             unscheduledCount > 0 &&
-            ["RECEIVED", "SCHEDULED", "IN_TESTING", "TESTS_DONE"].includes(requestData.state) && (
+            (["RECEIVED", "SCHEDULED", "IN_TESTING", "TESTS_DONE"].includes(requestData.state) ||
+              (Number((requestData as any).is_advance_request) === 1 && requestData.state === "APPROVED")) && (
               <Button
                 size="sm"
                 className="gap-1.5 text-xs bg-[#0e7490] hover:bg-[#0e7490]/90 text-white font-semibold cursor-pointer shadow-xs"
@@ -515,6 +642,18 @@ export default function RequestDetailClient({ id }: { id: string }) {
             >
               <Edit3 className="h-3.5 w-3.5" />
               <span>Edit</span>
+            </Button>
+          )}
+
+          {effectiveRole === "SUPER_ADMIN" && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5 text-xs text-rose-600 border-rose-300 dark:border-rose-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+              onClick={() => setIsDeleteConfirmOpen(true)}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Delete Request</span>
             </Button>
           )}
 
@@ -597,6 +736,123 @@ export default function RequestDetailClient({ id }: { id: string }) {
           </div>
         </div>
       )}
+
+      {/* Advance Request (AR) Machine Details Banner */}
+      {requestData &&
+        Number((requestData as any).is_advance_request) === 1 &&
+        Number((requestData as any).ar_details_completed) === 0 && (
+          <div className="bg-indigo-50/90 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/60 rounded-lg p-4 space-y-3 shadow-2xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="h-9 w-9 rounded-full bg-indigo-100 dark:bg-indigo-900/50 flex items-center justify-center shrink-0 text-indigo-700 dark:text-indigo-300 mt-0.5">
+                  <Package className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-xs font-bold text-indigo-950 dark:text-indigo-200 uppercase tracking-wider">
+                      Advance Request — Machine &amp; Reservation Details Pending
+                    </h3>
+                    <span
+                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                        Number((requestData as any).ar_notification_count || 0) > 0
+                          ? "bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800"
+                          : "bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800"
+                      }`}
+                    >
+                      {Number((requestData as any).ar_notification_count || 0) > 0
+                        ? `Notified ${(requestData as any).ar_notification_count}×`
+                        : "Not yet notified"}
+                    </span>
+                  </div>
+                  <p className="text-xs text-indigo-800/90 dark:text-indigo-300/80 mt-0.5">
+                    Model, machine serial numbers, and reservation details have not been entered yet. Once entered, Logistics Approval will be added automatically.
+                    {(requestData as any).ar_notify_method === "auto"
+                      ? ` Auto-reminder: ${(requestData as any).ar_notify_days || 3} days before schedule.`
+                      : " Reminder mode: Manual by Lab Incharge."}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                {isIncharge && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={isNotifySending}
+                    onClick={handleNotifyArRequestor}
+                    className="h-8 px-3 text-xs border-indigo-300 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-700 dark:text-indigo-300 gap-1.5 cursor-pointer"
+                  >
+                    <Mail className="h-3.5 w-3.5" />
+                    <span>
+                      {isNotifySending
+                        ? "Sending..."
+                        : Number((requestData as any).ar_notification_count || 0) > 0
+                          ? `Resend Notification (Sent ${(requestData as any).ar_notification_count}×)`
+                          : "Notify Requestor for Machine Details"}
+                    </span>
+                  </Button>
+                )}
+                {(effectiveRole === "SUPER_ADMIN" ||
+                  Number(requestData.requestor_id) === Number(user?.id)) && (
+                  <Button
+                    size="sm"
+                    onClick={openArDetailsModal}
+                    className="h-8 px-3.5 text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-medium gap-1.5 cursor-pointer"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                    <span>Enter Machine &amp; Reservation Details</span>
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {Array.isArray((requestData as any).ar_notifications) &&
+              (requestData as any).ar_notifications.length > 0 && (
+                <div className="border-t border-indigo-200/70 dark:border-indigo-800/50 pt-2.5 text-[11px]">
+                  <div className="font-semibold text-indigo-900 dark:text-indigo-200 mb-1.5">
+                    Notification History ({(requestData as any).ar_notifications.length})
+                  </div>
+                  <div className="space-y-1 max-h-28 overflow-y-auto">
+                    {(requestData as any).ar_notifications.map((n: any) => (
+                      <div
+                        key={n.id}
+                        className="flex flex-wrap items-center justify-between gap-2 bg-white/70 dark:bg-background/50 rounded px-2.5 py-1 border border-indigo-100 dark:border-indigo-900/50"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-muted-foreground">
+                            {new Date(n.sent_at).toLocaleString("en-IN", {
+                              timeZone: "Asia/Kolkata",
+                              day: "2-digit",
+                              month: "short",
+                              year: "numeric",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              hour12: false,
+                            })}
+                          </span>
+                          <span className="uppercase font-semibold text-indigo-700 dark:text-indigo-300">
+                            {n.notify_type}
+                          </span>
+                          <span className="text-muted-foreground">
+                            by {n.sent_by_name || (n.notify_type === "auto" ? "Auto Scheduler" : "Lab Incharge")}
+                          </span>
+                        </div>
+                        <span
+                          className={`font-medium ${
+                            Number(n.email_sent) === 1 ? "text-emerald-600" : "text-amber-600"
+                          }`}
+                        >
+                          {Number(n.email_sent) === 1
+                            ? `Email sent to ${n.recipient_email || "requestor"}`
+                            : `Email failed (${n.error_message || "error"})`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+          </div>
+        )}
 
       {/* Pending Stage-Gate Review Action Banner */}
       {canApprove && pendingApproval && (
@@ -1380,6 +1636,100 @@ export default function RequestDetailClient({ id }: { id: string }) {
           onSuccess={async () => {
             await fetchRequest();
           }}
+        />
+      )}
+
+      {/* Advance Request Machine & Reservation Details Dialog */}
+      <AppDialog
+        isOpen={isArDetailsOpen}
+        onClose={() => setIsArDetailsOpen(false)}
+        title={`Complete Machine Details · ${requestData?.request_no || ""}`}
+        description="Enter Model, IDU/ODU Serial Numbers, and Unit Reservation details to trigger Logistics Approval."
+        size="lg"
+        primaryActionLabel="Save & Trigger Logistics Approval"
+        primaryActionDisabled={isArSubmitting}
+        isLoading={isArSubmitting}
+        onPrimaryAction={handleCompleteArDetails}
+      >
+        <div className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="space-y-1">
+              <label className="font-medium">
+                Model No. <span className="text-rose-500">*</span>
+              </label>
+              <Input value={arModelNo} onChange={(e) => setArModelNo(e.target.value)} className="h-9 text-xs" />
+            </div>
+            <div className="space-y-1">
+              <label className="font-medium">
+                Model Name <span className="text-rose-500">*</span>
+              </label>
+              <Input value={arModelName} onChange={(e) => setArModelName(e.target.value)} className="h-9 text-xs" />
+            </div>
+            <div className="space-y-1">
+              <label className="font-medium">Product Make</label>
+              <Input value={arProductMake} onChange={(e) => setArProductMake(e.target.value)} className="h-9 text-xs" />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-medium">
+                Unit Reservation No. <span className="text-rose-500">*</span>
+              </label>
+              <Input value={arReservationNo} onChange={(e) => setArReservationNo(e.target.value)} className="h-9 text-xs" />
+            </div>
+            <div className="space-y-1">
+              <label className="font-medium">
+                Reservation Date <span className="text-rose-500">*</span>
+              </label>
+              <Input type="date" value={arReservationDate} onChange={(e) => setArReservationDate(e.target.value)} className="h-9 text-xs" />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="font-medium">
+              Machine Serial Numbers (IDU &amp; ODU) <span className="text-rose-500">*</span>
+            </label>
+            <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+              {arSerials.map((pair, idx) => (
+                <div key={idx} className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded border p-2 bg-muted/20">
+                  <Input
+                    placeholder={`Sample #${idx + 1} IDU Serial`}
+                    value={pair.idu}
+                    onChange={(e) =>
+                      setArSerials((prev) =>
+                        prev.map((r, i) => (i === idx ? { ...r, idu: e.target.value } : r))
+                      )
+                    }
+                    className="h-8 text-xs font-mono"
+                  />
+                  <Input
+                    placeholder={`Sample #${idx + 1} ODU Serial`}
+                    value={pair.odu}
+                    onChange={(e) =>
+                      setArSerials((prev) =>
+                        prev.map((r, i) => (i === idx ? { ...r, odu: e.target.value } : r))
+                      )
+                    }
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </AppDialog>
+      {/* Super Admin Permanent Delete Confirmation */}
+      {effectiveRole === "SUPER_ADMIN" && requestData && (
+        <ConfirmDialog
+          open={isDeleteConfirmOpen}
+          onOpenChange={setIsDeleteConfirmOpen}
+          title={`Permanently Delete ${requestData.request_no}?`}
+          message="This Super Admin action permanently deletes this test request, all scheduled or running lab blocks, attachments, approvals, NCRs, and the entire audit trail. This cannot be undone."
+          confirmLabel="Permanently Delete"
+          variant="destructive"
+          isLoading={isDeletingRequest}
+          onConfirm={handleSuperAdminDelete}
         />
       )}
     </div>

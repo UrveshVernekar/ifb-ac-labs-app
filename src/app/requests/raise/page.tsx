@@ -43,6 +43,9 @@ function RaiseRequestContent() {
 
   // Form State
   const [submissionType, setSubmissionType] = useState<"product" | "part">("product");
+  const [isAdvanceRequest, setIsAdvanceRequest] = useState<boolean>(false);
+  const [arNotifyMethod, setArNotifyMethod] = useState<"manual" | "auto">("manual");
+  const [arNotifyDays, setArNotifyDays] = useState<"3" | "5" | "7">("3");
   const [modelNo, setModelNo] = useState<string>("");
   const [modelName, setModelName] = useState<string>("");
   const [sampleCount, setSampleCount] = useState<number>(1);
@@ -139,6 +142,9 @@ function RaiseRequestContent() {
           setDraftNo(d.request_no);
           if (d.state) setDraftState(d.state);
           if (d.rd_approver_id) setRdApproverId(String(d.rd_approver_id));
+          if (d.is_advance_request) setIsAdvanceRequest(Number(d.is_advance_request) === 1);
+          if (d.ar_notify_method === "auto" || d.ar_notify_method === "manual") setArNotifyMethod(d.ar_notify_method);
+          if (d.ar_notify_days) setArNotifyDays(String(d.ar_notify_days) as "3" | "5" | "7");
           if (Array.isArray(d.attachments)) setExistingAttachments(d.attachments);
           if (d.submission_type) setSubmissionType(d.submission_type);
           if (d.model_code) setModelNo(d.model_code);
@@ -392,19 +398,23 @@ function RaiseRequestContent() {
   const validate = () => {
     const newErrors: Record<string, string> = {};
     if (submissionType === "product") {
-      if (!modelNo.trim()) newErrors.modelNo = "Model No. is required";
-      if (!modelName.trim()) newErrors.modelName = "Model Name is required";
-      const missingSerialSample = sampleSerials.findIndex(
-        (pair) => !pair.idu.trim() || !pair.odu.trim()
-      );
-      if (missingSerialSample !== -1) {
-        newErrors.serials = `Both IDU and ODU serial numbers are required for Sample #${missingSerialSample + 1}`;
+      if (!isAdvanceRequest) {
+        if (!modelNo.trim()) newErrors.modelNo = "Model No. is required";
+        if (!modelName.trim()) newErrors.modelName = "Model Name is required";
+        const missingSerialSample = sampleSerials.findIndex(
+          (pair) => !pair.idu.trim() || !pair.odu.trim()
+        );
+        if (missingSerialSample !== -1) {
+          newErrors.serials = `Both IDU and ODU serial numbers are required for Sample #${missingSerialSample + 1}`;
+        }
+        if (!reservationNo.trim()) newErrors.reservationNo = "Unit Reservation No. is required";
+        if (!reservationDate) newErrors.reservationDate = "Reservation Date is required";
       }
-      if (!reservationNo.trim()) newErrors.reservationNo = "Unit Reservation No. is required";
-      if (!reservationDate) newErrors.reservationDate = "Reservation Date is required";
     } else {
-      if (!partNo.trim()) newErrors.partNo = "Part number is required";
-      if (!partName.trim()) newErrors.partName = "Part name is required";
+      if (!isAdvanceRequest) {
+        if (!partNo.trim()) newErrors.partNo = "Part number is required";
+        if (!partName.trim()) newErrors.partName = "Part name is required";
+      }
     }
     if (!rdApproverId) newErrors.rdApproverId = "Please select an R&D Approver";
     if (!purpose.trim()) newErrors.purpose = "Requisition purpose is required";
@@ -481,6 +491,9 @@ function RaiseRequestContent() {
           action: isDraft ? "update_draft" : "submit_draft",
           userId: user?.id || 1,
           criticality,
+          is_advance_request: isAdvanceRequest,
+          ar_notify_method: isAdvanceRequest ? arNotifyMethod : null,
+          ar_notify_days: isAdvanceRequest && arNotifyMethod === "auto" ? Number(arNotifyDays) : null,
           need_by_date: null,
           submission_type: submissionType,
           model_no: submissionType === "product" ? modelNo.trim() : null,
@@ -532,6 +545,9 @@ function RaiseRequestContent() {
           lab_id: activeLab?.id || 1,
           requestor_id: user?.id || 1,
           criticality,
+          is_advance_request: isAdvanceRequest,
+          ar_notify_method: isAdvanceRequest ? arNotifyMethod : null,
+          ar_notify_days: isAdvanceRequest && arNotifyMethod === "auto" ? Number(arNotifyDays) : null,
           need_by_date: null,
           submission_type: submissionType,
           model_no: submissionType === "product" ? modelNo.trim() : null,
@@ -672,6 +688,78 @@ function RaiseRequestContent() {
               </div>
             </CardHeader>
             <CardContent className="p-4 space-y-5">
+              {/* Advance Request Toggle & Notification Method */}
+              <div className="rounded-lg border border-border/80 bg-muted/20 p-3.5 space-y-3">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <Checkbox
+                    checked={isAdvanceRequest}
+                    onCheckedChange={(checked) => setIsAdvanceRequest(Boolean(checked))}
+                    className="mt-0.5"
+                  />
+                  <div className="space-y-0.5 text-xs">
+                    <span className="font-semibold text-foreground">Advance Request</span>
+                    <p className="text-[11px] text-muted-foreground">
+                      Book lab capacity in advance. Model details, machine serial numbers, and reservation details are optional now. Only QA HOD and R&amp;D Engineer approvals are needed before scheduling; Logistics Approval will be added once you enter machine details later.
+                    </p>
+                  </div>
+                </label>
+
+                {isAdvanceRequest && (
+                  <div className="pl-6 pt-2 border-t border-border/60 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div className="space-y-1.5">
+                      <label className="font-medium text-foreground">
+                        Machine Details Reminder Method
+                      </label>
+                      <Select
+                        value={arNotifyMethod}
+                        onValueChange={(v) => setArNotifyMethod((v as "manual" | "auto") || "manual")}
+                      >
+                        <SelectTrigger className="h-9 w-full text-xs bg-background">
+                          <SelectValue>
+                            {(val) =>
+                              val === "auto"
+                                ? "Auto Email (before scheduled test)"
+                                : "Manual (Lab Incharge notifies)"
+                            }
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent className="w-auto min-w-[var(--anchor-width)]">
+                          <SelectItem value="manual" className="text-xs">
+                            Manual (Lab Incharge notifies when logged in)
+                          </SelectItem>
+                          <SelectItem value="auto" className="text-xs">
+                            Auto Email Notification before scheduled test
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    {arNotifyMethod === "auto" && (
+                      <div className="space-y-1.5">
+                        <label className="font-medium text-foreground">
+                          Send Auto Reminder Before Test Date
+                        </label>
+                        <Select
+                          value={arNotifyDays}
+                          onValueChange={(v) => setArNotifyDays((v as "3" | "5" | "7") || "3")}
+                        >
+                          <SelectTrigger className="h-9 w-full text-xs bg-background">
+                            <SelectValue>
+                              {(val) => `${val || "3"} days before scheduled test`}
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectContent className="w-auto min-w-[var(--anchor-width)]">
+                            <SelectItem value="3" className="text-xs">3 days before scheduled test</SelectItem>
+                            <SelectItem value="5" className="text-xs">5 days before scheduled test</SelectItem>
+                            <SelectItem value="7" className="text-xs">7 days before scheduled test</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* Top Row: Criticality & R&D Approver */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <FormField label="Requisition Criticality" required>
